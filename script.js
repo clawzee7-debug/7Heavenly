@@ -1393,10 +1393,27 @@
   }
 
   // ==================== 10. HALAMAN WATCH / PLAYER + KOMENTAR ====================
-  function openWatch({ kind, seriesKey, seriesTitle, poster = '', epParam = '', episodes = null }) {
+  function appendStartTime(url, sec) {
+    const s = Math.floor(Number(sec) || 0);
+    if (!url || s < 3) return url;
+    try {
+      const u = new URL(url);
+      if (/dailymotion|rumble|youtube|youtu\.be|vimeo/i.test(u.hostname)) {
+        u.searchParams.set('start', String(s));
+        return u.toString();
+      }
+      u.searchParams.set('t', String(s));
+      return u.toString();
+    } catch {
+      return url;
+    }
+  }
+
+  function openWatch({ kind, seriesKey, seriesTitle, poster = '', epParam = '', episodes = null, resumeSec = 0 }) {
     state.watch = {
       kind, seriesKey, seriesTitle: seriesTitle || seriesKey, poster, epParam,
       episodes: Array.isArray(episodes) ? episodes : null,
+      resumeSec: Math.max(0, Math.floor(Number(resumeSec) || 0)),
       streamData: null, serverIdx: 0, likedEp: false, commentSort: 'pop', showAllEps: false,
     };
     navigate('watch');
@@ -1458,6 +1475,8 @@
       awardXP(25, epKey);
 
       const curSrv = servers[w.serverIdx] || null;
+      const curSrvUrl = curSrv ? appendStartTime(curSrv.url, w.resumeSec) : '';
+      if (w.resumeSec >= 3) showToast(`Lanjut ${epNumStr} dari ${formatDuration(w.resumeSec)}`);
       const downloads = Array.isArray(data.downloads) ? data.downloads : [];
       const curUser = getSession();
       const curRk = getRank(getStats().xp);
@@ -1467,7 +1486,7 @@
           <!-- 100% Flush-to-Top Unobstructed Video Stage (Zero bar above, zero buttons on video!) -->
           <div id="watch-player-wrap" class="-mx-4 sm:mx-0 sm:rounded-xl overflow-hidden bg-black border-b sm:border border-white/10">
             <div class="watch-aspect aspect-video w-full bg-[#07060B]">
-              ${curSrv ? `<iframe id="watch-iframe" src="${esc(curSrv.url)}" title="${esc(seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="no-referrer"></iframe>`
+              ${curSrv ? `<iframe id="watch-iframe" src="${esc(curSrvUrl)}" title="${esc(seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="no-referrer"></iframe>`
               : `<div class="w-full h-full flex items-center justify-center text-sm text-[#A6A0B8] p-6">Server tidak tersedia untuk episode ini.</div>`}
             </div>
           </div>
@@ -1660,7 +1679,7 @@
           const picked = servers[idx];
           if (!picked) return;
           w.serverIdx = idx;
-          document.getElementById('watch-iframe').src = picked.url;
+          document.getElementById('watch-iframe').src = appendStartTime(picked.url, w.resumeSec);
           const ext = document.getElementById('ext-player');
           if (ext) ext.href = picked.url;
           const badge = document.getElementById('active-srv-badge');
@@ -1854,7 +1873,7 @@
           const pct = Math.min(100, Math.round((sec / 1200) * 100));
           return `
           <div class="panel-box p-3 flex items-center justify-between gap-3 hover:border-purple-400/50 transition-colors">
-            <button type="button" data-hk="${esc(h.kind)}" data-hid="${esc(h.seriesKey)}" data-hep="${esc(h.epId || h.epNumber || '')}" data-ht="${esc(h.seriesTitle)}" class="flex items-center gap-3.5 min-w-0 flex-1 text-left">
+            <button type="button" data-hk="${esc(h.kind)}" data-hid="${esc(h.seriesKey)}" data-hep="${esc(h.epId || h.epNumber || '')}" data-ht="${esc(h.seriesTitle)}" data-hsec="${sec}" class="flex items-center gap-3.5 min-w-0 flex-1 text-left">
               <div class="relative w-14 h-20 rounded-lg overflow-hidden bg-[#1B1728] shrink-0">
                 <img src="${esc(getPosterSrc(h.poster, h.seriesTitle))}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" onerror="window.rescuePoster(this,'${escAttr(h.seriesTitle)}')" />
                 <div class="absolute inset-x-0 bottom-0 h-1 bg-white/20">
@@ -1881,7 +1900,7 @@
       </div>
     `;
     icons();
-    root.querySelectorAll('[data-hk]').forEach((b) => b.addEventListener('click', () => openWatch({ kind: b.dataset.hk, seriesKey: b.dataset.hid, seriesTitle: b.dataset.ht, epParam: b.dataset.hep })));
+    root.querySelectorAll('[data-hk]').forEach((b) => b.addEventListener('click', () => openWatch({ kind: b.dataset.hk, seriesKey: b.dataset.hid, seriesTitle: b.dataset.ht, epParam: b.dataset.hep, resumeSec: Number(b.dataset.hsec) || 0 })));
     root.querySelectorAll('[data-dhk]').forEach((b) => b.addEventListener('click', () => { removeHistory(b.dataset.dhk, b.dataset.dhid); renderHistoryPage(); }));
     document.getElementById('btn-clr-hist')?.addEventListener('click', () => { saveJSON(KEYS.history, []); renderHistoryPage(); showToast('Riwayat dihapus.'); });
   }
@@ -2374,17 +2393,8 @@
     });
   }
 
-  // Init — Restore last watched episode / page automatically on app reopen or refresh
+  // Init — Always start cleanly on Beranda
   renderTopProfile();
   icons();
-  const savedRoute = loadJSON(KEYS.lastRoute, null);
-  if (savedRoute && savedRoute.route === 'watch' && savedRoute.watch && savedRoute.watch.seriesKey) {
-    openWatch(savedRoute.watch);
-  } else if (savedRoute && savedRoute.route === 'detail' && savedRoute.detail && savedRoute.detail.key) {
-    openDetail(savedRoute.detail.kind, savedRoute.detail.key, savedRoute.detail.titleHint);
-  } else if (savedRoute && savedRoute.route && savedRoute.route !== 'home') {
-    navigate(savedRoute.route, { query: savedRoute.query || '' });
-  } else {
-    renderHome();
-  }
+  renderHome();
 })();
