@@ -1089,13 +1089,31 @@
   async function renderSearchPage(query) {
     const q = String(query || '').trim();
     state.searchQuery = q;
+    const topInp = document.getElementById('global-search-input');
+    if (topInp && topInp.value !== q) topInp.value = q;
+
     const root = document.getElementById('app-content');
     root.innerHTML = `
-      <div class="space-y-6">
-        <div class="flex flex-wrap items-end justify-between gap-3">
+      <div class="space-y-5">
+        <form id="page-search-form" class="flex gap-2">
+          <div class="relative flex-1 flex items-center">
+            <i data-lucide="search" class="w-4 h-4 text-[#726C85] absolute left-3.5 pointer-events-none" aria-hidden="true"></i>
+            <input
+              id="page-search-input"
+              type="search"
+              value="${esc(q)}"
+              placeholder="Ketik judul Anime atau Donghua..."
+              aria-label="Cari judul Anime atau Donghua"
+              class="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl bg-[#14111D] border border-purple-400/35 focus:border-purple-400 text-sm text-white placeholder:text-[#726C85]"
+            />
+          </div>
+          <button type="submit" class="btn-primary !min-h-[44px] !px-5">Cari</button>
+        </form>
+
+        <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Pencarian Live</div>
-            <h1 class="text-2xl font-bold text-white mt-1">${q ? `Hasil untuk "${esc(q)}"` : 'Cari Anime & Donghua'}</h1>
+            <div class="font-mono-code text-[11px] text-purple-300 uppercase tracking-wider">Pencarian Live</div>
+            <h1 class="text-xl sm:text-2xl font-bold text-white mt-0.5">${q ? `Hasil untuk "${esc(q)}"` : 'Cari Anime & Donghua'}</h1>
           </div>
           <div class="flex gap-1.5" role="tablist">
             <button type="button" role="tab" aria-selected="${state.searchFilter === 'all'}" data-sf="all" class="filter-pill">Semua</button>
@@ -1103,10 +1121,43 @@
             <button type="button" role="tab" aria-selected="${state.searchFilter === 'donghua'}" data-sf="donghua" class="filter-pill">Donghua</button>
           </div>
         </div>
-        <div id="search-res-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">${q ? skeletons(10) : '<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Ketik judul Anime atau Donghua di kolom pencarian atas.</div>'}</div>
+
+        ${!q ? `
+          <div class="flex flex-wrap gap-2">
+            ${['Swallowed Star', 'Renegade Immortal', 'One Piece', 'Solo Leveling', 'Jujutsu Kaisen', 'Battle Through the Heavens'].map((tag) => `
+              <button type="button" data-quick-q="${esc(tag)}" class="filter-pill !rounded-full !text-xs">${esc(tag)}</button>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <div id="search-res-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
+          ${q ? skeletons(10) : '<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Ketik judul Anime atau Donghua di atas lalu tekan Cari.</div>'}
+        </div>
       </div>
     `;
-    if (!q) return;
+    icons();
+
+    const pageForm = document.getElementById('page-search-form');
+    const pageInp = document.getElementById('page-search-input');
+    pageForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = pageInp.value.trim();
+      if (!val) return;
+      state.searchFilter = 'all';
+      renderSearchPage(val);
+    });
+
+    root.querySelectorAll('[data-quick-q]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.searchFilter = 'all';
+        renderSearchPage(b.dataset.quickQ);
+      });
+    });
+
+    if (!q) {
+      setTimeout(() => pageInp?.focus(), 60);
+      return;
+    }
 
     const [anRes, dhRes] = await Promise.allSettled([
       apiGet(API_CONFIG.endpoints.animeSearch(q)),
@@ -1121,8 +1172,15 @@
 
     function draw() {
       const grid = document.getElementById('search-res-grid');
+      if (!grid) return;
       const list = state.searchFilter === 'all' ? all : all.filter((i) => i.kind === state.searchFilter);
-      if (!list.length) { grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Tidak ditemukan hasil untuk "${esc(q)}".</div>`; return; }
+      if (!list.length) {
+        const errHint = (anRes.status === 'rejected' && dhRes.status === 'rejected')
+          ? 'Gagal terhubung ke API pencarian. Coba refresh atau cek koneksi.'
+          : `Tidak ditemukan hasil untuk "${esc(q)}".`;
+        grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">${errHint}</div>`;
+        return;
+      }
       grid.innerHTML = list.map((it) => renderPosterCard(it)).join('');
       wireCards(grid);
       hydratePosters(dhItems.map((d) => d.title));
