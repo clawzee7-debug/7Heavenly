@@ -170,6 +170,7 @@
     history: '7h_v3_history',
     comments: '7h_v3_comments',
     posters: '7h_v3_posters',
+    lastRoute: '7h_v3_last_route',
   };
 
   function loadJSON(key, fb) {
@@ -456,6 +457,31 @@
   const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   let activeVT = null;
   let heroTimer = null;
+  let watchTimer = null;
+
+  function stopWatchTimer() {
+    if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+  }
+
+  function formatDuration(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  function formatWatchDate(ts) {
+    if (!ts) return 'Baru saja';
+    const d = new Date(ts);
+    const now = new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const sameDay = d.toDateString() === now.toDateString();
+    if (sameDay) return `Hari ini · ${hh}:${mm}`;
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mon = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][d.getMonth()];
+    return `${dd} ${mon} ${d.getFullYear()} · ${hh}:${mm}`;
+  }
 
   function icons() { if (window.lucide) window.lucide.createIcons(); }
   function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -599,8 +625,31 @@
   function navigate(route, opts = {}) {
     closeMobileSidebar();
     clearInterval(heroTimer);
+    stopWatchTimer();
+    document.body.classList.toggle('watch-mode', route === 'watch');
     state.route = route;
     setActiveSidebar(route);
+    if (route === 'watch' && state.watch) {
+      saveJSON(KEYS.lastRoute, {
+        route: 'watch',
+        watch: {
+          kind: state.watch.kind,
+          seriesKey: state.watch.seriesKey,
+          seriesTitle: state.watch.seriesTitle,
+          poster: state.watch.poster || '',
+          epParam: state.watch.epParam || '',
+        },
+      });
+    } else if (route === 'detail' && state.detail) {
+      saveJSON(KEYS.lastRoute, {
+        route: 'detail',
+        detail: { kind: state.detail.kind, key: state.detail.key, titleHint: state.detail.titleHint || '' },
+      });
+    } else if (route === 'search') {
+      saveJSON(KEYS.lastRoute, { route: 'search', query: opts.query ?? state.searchQuery });
+    } else {
+      saveJSON(KEYS.lastRoute, { route });
+    }
     window.scrollTo({ top: 0, behavior: 'instant' });
     runVT(() => {
       if (route === 'home') renderHome();
@@ -1389,11 +1438,23 @@
       const epKey = `${w.kind}:${w.seriesKey}:${w.epParam || epNumStr}`;
       const fav = isFavorited(w.kind, w.seriesKey);
 
-      recordHistory({
-        kind: w.kind, seriesKey: w.seriesKey, seriesTitle,
-        poster: data.poster || w.poster, epId: w.kind === 'anime' ? w.epParam : '',
-        epNumber: w.kind === 'donghua' ? (data.episode || w.epParam) : '', epLabel: epNumStr,
-      });
+      const prevHist = getHistory().find((h) => h.kind === w.kind && h.seriesKey === w.seriesKey && h.epLabel === epNumStr);
+      let elapsedSec = prevHist && Number.isFinite(prevHist.watchedSeconds) ? prevHist.watchedSeconds : 0;
+      const saveWatchProgress = () => {
+        recordHistory({
+          kind: w.kind, seriesKey: w.seriesKey, seriesTitle,
+          poster: data.poster || w.poster, epId: w.kind === 'anime' ? w.epParam : '',
+          epNumber: w.kind === 'donghua' ? (data.episode || w.epParam) : '',
+          epLabel: epNumStr, watchedSeconds: elapsedSec,
+        });
+      };
+      saveWatchProgress();
+      stopWatchTimer();
+      watchTimer = setInterval(() => {
+        if (state.route !== 'watch' || document.hidden) return;
+        elapsedSec += 1;
+        if (elapsedSec % 5 === 0) saveWatchProgress();
+      }, 1000);
       awardXP(25, epKey);
 
       const curSrv = servers[w.serverIdx] || null;
@@ -1403,24 +1464,11 @@
 
       root.innerHTML = `
         <div class="max-w-4xl mx-auto space-y-5">
-          <!-- Edge-to-Edge Cinema Video Stage -->
-          <div class="-mx-4 sm:mx-0 sm:rounded-xl overflow-hidden bg-black border-y sm:border border-white/10 relative">
-            <div class="aspect-video w-full bg-[#07060B] relative">
-              ${curSrv ? `<iframe id="watch-iframe" src="${esc(curSrv.url)}" title="${esc(seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="no-referrer"></iframe>`
+          <!-- 100% Flush-to-Top Unobstructed Video Stage (Zero bar above, zero buttons on video!) -->
+          <div id="watch-player-wrap" class="-mx-4 sm:mx-0 sm:rounded-xl overflow-hidden bg-black border-b sm:border border-white/10">
+            <div class="watch-aspect aspect-video w-full bg-[#07060B]">
+              ${curSrv ? `<iframe id="watch-iframe" src="${esc(curSrv.url)}" title="${esc(seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="no-referrer"></iframe>`
               : `<div class="w-full h-full flex items-center justify-center text-sm text-[#A6A0B8] p-6">Server tidak tersedia untuk episode ini.</div>`}
-
-              <!-- Subtle Floating Top Overlay Controls -->
-              <div class="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between pointer-events-none">
-                <button type="button" id="w-back" aria-label="Kembali" class="pointer-events-auto w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 flex items-center justify-center text-white backdrop-blur-sm">
-                  <i data-lucide="arrow-left" class="w-4 h-4" aria-hidden="true"></i>
-                </button>
-                <div class="pointer-events-auto flex items-center gap-1.5">
-                  <button type="button" id="btn-toggle-srv" title="Ganti Server / Kualitas" class="h-8 px-2.5 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 text-[11px] font-mono-code font-semibold text-white flex items-center gap-1 backdrop-blur-sm">
-                    <span>HD</span>
-                  </button>
-                  ${curSrv ? `<a id="ext-player" href="${esc(curSrv.url)}" target="_blank" rel="noopener noreferrer" title="Buka di Tab Baru" class="w-8 h-8 rounded-full bg-black/65 hover:bg-black/85 border border-white/15 flex items-center justify-center text-white backdrop-blur-sm"><i data-lucide="maximize-2" class="w-3.5 h-3.5" aria-hidden="true"></i></a>` : ''}
-                </div>
-              </div>
             </div>
           </div>
 
@@ -1438,12 +1486,17 @@
                 <i data-lucide="gem" class="w-3.5 h-3.5" aria-hidden="true"></i>
                 <span>7Heavenly · Lv.${curRk.level} ${curRk.grade}</span>
               </span>
-              <button type="button" id="w-open-detail" class="text-xs text-purple-300 hover:text-white ml-1">Detail Serial →</button>
+              <button type="button" id="w-back" class="text-xs text-[#A6A0B8] hover:text-white ml-1">← Kembali</button>
+              <button type="button" id="w-open-detail" class="text-xs text-purple-300 hover:text-white ml-1">Detail →</button>
             </div>
           </div>
 
-          <!-- Horizontal Scrollable Action Pills (Suka · Simpan · Unduh · Bagikan · Server) -->
+          <!-- Horizontal Scrollable Action Pills (Layar Penuh · Suka · Simpan · Unduh · Bagikan · Server · Kembali) -->
           <div class="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            <button type="button" id="btn-fullscreen-player" class="action-pill is-on">
+              <i data-lucide="maximize-2" class="w-4 h-4" aria-hidden="true"></i>
+              <span>Full</span>
+            </button>
             <button type="button" id="btn-like-ep" class="action-pill">
               <i data-lucide="heart" class="w-4 h-4" aria-hidden="true"></i>
               <span>Suka</span>
@@ -1559,8 +1612,33 @@
       });
 
       const toggleSrv = () => document.getElementById('srv-drawer')?.classList.toggle('hidden');
-      document.getElementById('btn-toggle-srv').addEventListener('click', toggleSrv);
+      document.getElementById('btn-toggle-srv')?.addEventListener('click', toggleSrv);
       document.getElementById('btn-srv-pill').addEventListener('click', toggleSrv);
+
+      const fsBtn = document.getElementById('btn-fullscreen-player');
+      const playerWrap = document.getElementById('watch-player-wrap');
+      if (fsBtn && playerWrap) {
+        fsBtn.addEventListener('click', async () => {
+          const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+          try {
+            if (!isFs) {
+              if (playerWrap.requestFullscreen) await playerWrap.requestFullscreen();
+              else if (playerWrap.webkitRequestFullscreen) playerWrap.webkitRequestFullscreen();
+              if (screen.orientation && screen.orientation.lock) {
+                await screen.orientation.lock('landscape').catch(() => {});
+              }
+            } else {
+              if (document.exitFullscreen) await document.exitFullscreen();
+              else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+              if (screen.orientation && screen.orientation.unlock) {
+                try { screen.orientation.unlock(); } catch {}
+              }
+            }
+          } catch {
+            showToast('Putar HP ke posisi miring untuk layar penuh.');
+          }
+        });
+      }
 
       document.getElementById('btn-share-ep').addEventListener('click', () => {
         const shareTxt = `Nonton ${seriesTitle} (${epNumStr}) di 7HEAVENLY`;
@@ -1771,18 +1849,35 @@
           <h1 class="text-2xl font-bold text-white">Riwayat Tontonan <span class="font-mono-code text-sm text-purple-300 ml-1">(${hist.length})</span></h1>
           ${hist.length ? `<button type="button" id="btn-clr-hist" class="text-xs font-medium text-rose-400 hover:text-rose-300">Hapus Semua</button>` : ''}
         </div>
-        ${hist.length ? `<div class="space-y-2.5">${hist.map((h) => `
-          <div class="panel-box p-3 flex items-center justify-between gap-3">
-            <button type="button" data-hk="${esc(h.kind)}" data-hid="${esc(h.seriesKey)}" data-hep="${esc(h.epId || h.epNumber || '')}" data-ht="${esc(h.seriesTitle)}" class="flex items-center gap-3 min-w-0 flex-1 text-left">
-              <img src="${esc(getPosterSrc(h.poster, h.seriesTitle))}" alt="" referrerpolicy="no-referrer" class="w-11 h-14 object-cover rounded-md shrink-0" onerror="window.rescuePoster(this,'${escAttr(h.seriesTitle)}')" />
-              <div class="min-w-0">
+        ${hist.length ? `<div class="space-y-2.5">${hist.map((h) => {
+          const sec = Number(h.watchedSeconds) || 0;
+          const pct = Math.min(100, Math.round((sec / 1200) * 100));
+          return `
+          <div class="panel-box p-3 flex items-center justify-between gap-3 hover:border-purple-400/50 transition-colors">
+            <button type="button" data-hk="${esc(h.kind)}" data-hid="${esc(h.seriesKey)}" data-hep="${esc(h.epId || h.epNumber || '')}" data-ht="${esc(h.seriesTitle)}" class="flex items-center gap-3.5 min-w-0 flex-1 text-left">
+              <div class="relative w-14 h-20 rounded-lg overflow-hidden bg-[#1B1728] shrink-0">
+                <img src="${esc(getPosterSrc(h.poster, h.seriesTitle))}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" onerror="window.rescuePoster(this,'${escAttr(h.seriesTitle)}')" />
+                <div class="absolute inset-x-0 bottom-0 h-1 bg-white/20">
+                  <div class="h-full bg-[#8B5CF6]" style="width:${Math.max(6, pct)}%"></div>
+                </div>
+              </div>
+              <div class="min-w-0 space-y-1">
                 <div class="text-sm font-semibold text-white truncate">${esc(h.seriesTitle)}</div>
-                <div class="font-mono-code text-[11px] text-purple-300 mt-0.5">${esc(h.epLabel || 'Lanjut')} • ${esc(h.kind.toUpperCase())}</div>
+                <div class="flex flex-wrap items-center gap-1.5 font-mono-code text-[11px]">
+                  <span class="px-1.5 py-0.5 rounded bg-[#6D28D9]/30 border border-purple-400/35 text-purple-200 font-semibold">${esc(h.epLabel || 'EP 1')}</span>
+                  <span class="text-[#EEEEEE]">• ${formatDuration(sec)}</span>
+                  <span class="text-[#726C85] uppercase">· ${esc(h.kind)}</span>
+                </div>
+                <div class="text-[11px] text-[#A6A0B8] flex items-center gap-1">
+                  <i data-lucide="clock" class="w-3 h-3 text-purple-300 shrink-0" aria-hidden="true"></i>
+                  <span>${formatWatchDate(h.watchedAt)}</span>
+                </div>
               </div>
             </button>
             <button type="button" data-dhk="${esc(h.kind)}" data-dhid="${esc(h.seriesKey)}" aria-label="Hapus" class="btn-secondary !min-h-[34px] !min-w-[34px] !p-0 shrink-0"><i data-lucide="x" class="w-3.5 h-3.5" aria-hidden="true"></i></button>
           </div>
-        `).join('')}</div>` : `<div class="panel-box p-6 text-sm text-[#A6A0B8]">Belum ada riwayat tontonan.</div>`}
+        `;
+        }).join('')}</div>` : `<div class="panel-box p-6 text-sm text-[#A6A0B8]">Belum ada riwayat tontonan.</div>`}
       </div>
     `;
     icons();
@@ -2257,6 +2352,21 @@
   }, { passive: true });
 
 
+
+  // Auto-rotate to landscape when any player enters fullscreen, unlock on exit
+  document.addEventListener('fullscreenchange', () => {
+    const isFs = Boolean(document.fullscreenElement);
+    const fsBtn = document.getElementById('btn-fullscreen-player');
+    if (fsBtn) {
+      fsBtn.innerHTML = `<i data-lucide="${isFs ? 'minimize-2' : 'maximize-2'}" class="w-3.5 h-3.5" aria-hidden="true"></i><span>${isFs ? 'Keluar' : 'Full'}</span>`;
+      icons();
+    }
+    if (screen.orientation) {
+      if (isFs && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+      else if (!isFs && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch {} }
+    }
+  });
+
   // Register Service Worker for Chrome WebAPK installation
   if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
     window.addEventListener('load', () => {
@@ -2264,8 +2374,17 @@
     });
   }
 
-  // Init
+  // Init — Restore last watched episode / page automatically on app reopen or refresh
   renderTopProfile();
   icons();
-  renderHome();
+  const savedRoute = loadJSON(KEYS.lastRoute, null);
+  if (savedRoute && savedRoute.route === 'watch' && savedRoute.watch && savedRoute.watch.seriesKey) {
+    openWatch(savedRoute.watch);
+  } else if (savedRoute && savedRoute.route === 'detail' && savedRoute.detail && savedRoute.detail.key) {
+    openDetail(savedRoute.detail.kind, savedRoute.detail.key, savedRoute.detail.titleHint);
+  } else if (savedRoute && savedRoute.route && savedRoute.route !== 'home') {
+    navigate(savedRoute.route, { query: savedRoute.query || '' });
+  } else {
+    renderHome();
+  }
 })();

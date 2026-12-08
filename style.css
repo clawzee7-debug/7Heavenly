@@ -517,3 +517,52 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .landscape-card:hover { border-color: var(--border-accent); }
 .landscape-card:active { transform: scale(0.98); }
+
+
+/* True Fullscreen Landscape Player Container */
+#watch-player-wrap:fullscreen,
+#watch-player-wrap:-webkit-full-screen {
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  border: none !important;
+  background: #000000 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+#watch-player-wrap:fullscreen .watch-aspect,
+#watch-player-wrap:-webkit-full-screen .watch-aspect {
+  width: 100% !important;
+  height: 100% !important;
+  aspect-ratio: auto !important;
+}
+
+
+/* Immersive Watch Mode on Mobile (hides topbar & bottom nav so video sits flush at top) */
+@media (max-width: 1023px) {
+  body.watch-mode #topbar,
+  body.watch-mode #mobile-bottom-nav,
+  body.watch-mode footer {
+    display: none !important;
+  }
+  body.watch-mode {
+    padding-bottom: 16px !important;
+  }
+  body.watch-mode #app-content {
+    padding-top: 0 !important;
+  }
+}
+
+/* Hide floating overlay buttons cleanly while in fullscreen */
+#watch-player-wrap:fullscreen .watch-top-controls,
+#watch-player-wrap:-webkit-full-screen .watch-top-controls {
+  opacity: 0;
+  transition: opacity 220ms ease-out;
+}
+#watch-player-wrap:fullscreen:hover .watch-top-controls,
+#watch-player-wrap:-webkit-full-screen:hover .watch-top-controls {
+  opacity: 1;
+}
