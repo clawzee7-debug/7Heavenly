@@ -56,6 +56,7 @@
           stats: getStats(),
           favorites: getFavorites(),
           history: getHistory(),
+          playlists: getPlaylists(),
           updatedAt: Date.now(),
         }, { merge: true }),
         4000
@@ -92,6 +93,7 @@
         if (d.stats) saveJSON(KEYS.stats, d.stats);
         if (Array.isArray(d.favorites)) saveJSON(KEYS.favorites, d.favorites);
         if (Array.isArray(d.history)) saveJSON(KEYS.history, d.history);
+        if (Array.isArray(d.playlists)) saveJSON(KEYS.playlists, d.playlists);
         renderTopProfile();
       } else {
         syncUserToCloud();
@@ -228,6 +230,8 @@
     history: '7h_v3_history',
     comments: '7h_v3_comments',
     posters: '7h_v3_posters',
+    playlists: '7h_v3_playlists',
+    watchedEps: '7h_v3_watched_eps',
     lastRoute: '7h_v3_last_route',
   };
 
@@ -308,6 +312,57 @@
     syncUserToCloud();
     const cur = getRank(st.xp);
     if (cur.level > prevLv) showToast(`Naik ke Level ${cur.level} (${cur.tier})!`);
+  }
+
+  function getWatchedEpSet() {
+    const arr = loadJSON(KEYS.watchedEps, []);
+    return new Set(Array.isArray(arr) ? arr : []);
+  }
+  function markEpisodeWatched(kind, seriesKey, epParam) {
+    if (!kind || !seriesKey || !epParam) return;
+    const set = getWatchedEpSet();
+    set.add(`${kind}:${seriesKey}:${epParam}`);
+    const list = [...set].slice(-600);
+    saveJSON(KEYS.watchedEps, list);
+  }
+  function isEpisodeWatched(kind, seriesKey, epParam) {
+    return getWatchedEpSet().has(`${kind}:${seriesKey}:${epParam}`);
+  }
+
+  function getPlaylists() {
+    const p = loadJSON(KEYS.playlists, []);
+    return Array.isArray(p) ? p : [];
+  }
+  function savePlaylists(list) {
+    saveJSON(KEYS.playlists, Array.isArray(list) ? list.slice(0, 30) : []);
+    syncUserToCloud();
+  }
+  function createPlaylist(name) {
+    const clean = String(name || '').trim().slice(0, 40);
+    if (!clean) return null;
+    const list = getPlaylists();
+    const item = { id: `pl_${Date.now().toString(36)}`, name: clean, items: [], createdAt: Date.now() };
+    list.unshift(item);
+    savePlaylists(list);
+    return item;
+  }
+  function addItemToPlaylist(playlistId, mediaItem) {
+    const list = getPlaylists();
+    const pl = list.find((p) => p.id === playlistId);
+    if (!pl) return false;
+    pl.items = Array.isArray(pl.items) ? pl.items : [];
+    const exists = pl.items.some((x) => String(x.kind) === String(mediaItem.kind) && String(x.key) === String(mediaItem.key));
+    if (exists) return false;
+    pl.items.unshift({ ...mediaItem, addedAt: Date.now() });
+    savePlaylists(list);
+    return true;
+  }
+  function removeItemFromPlaylist(playlistId, kind, key) {
+    const list = getPlaylists();
+    const pl = list.find((p) => p.id === playlistId);
+    if (!pl || !Array.isArray(pl.items)) return;
+    pl.items = pl.items.filter((x) => !(String(x.kind) === String(kind) && String(x.key) === String(key)));
+    savePlaylists(list);
   }
 
   function getFavorites() { return loadJSON(KEYS.favorites, []); }
@@ -518,9 +573,17 @@
   let heroTimer = null;
   let watchTimer = null;
   let activeHls = null;
+  let activeRoomUnsub = null;
 
   function stopWatchTimer() {
     if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+  }
+
+  function stopRoomListener() {
+    if (typeof activeRoomUnsub === 'function') {
+      try { activeRoomUnsub(); } catch {}
+    }
+    activeRoomUnsub = null;
   }
 
   function destroyHls() {
@@ -692,6 +755,11 @@
     heroSlides: [],
     heroIdx: 0,
     latestDonghua: [],
+    scheduleDay: 'monday',
+    roomId: '',
+    autoNext: loadJSON('7h_v3_autonext', true),
+    lightsOff: false,
+    screenLock: false,
     detail: null,
     watch: null,
   };
@@ -733,6 +801,7 @@
     closeMobileSidebar();
     clearInterval(heroTimer);
     stopWatchTimer();
+    stopRoomListener();
     destroyHls();
     document.body.classList.toggle('watch-mode', route === 'watch');
     state.route = route;
@@ -782,6 +851,9 @@
       else if (route === 'ongoing') renderStatusPage('Ongoing');
       else if (route === 'completed') renderStatusPage('Completed');
       else if (route === 'genre') renderGenrePage();
+      else if (route === 'schedule') renderSchedulePage();
+      else if (route === 'party') renderWatchPartyPage(opts.roomId ?? state.roomId);
+      else if (route === 'leaderboard') renderLeaderboardPage();
       else if (route === 'search') renderSearchPage(opts.query ?? state.searchQuery);
       else if (route === 'favorites') renderFavoritesPage();
       else if (route === 'history') renderHistoryPage();
@@ -820,7 +892,7 @@
           <div class="w-full h-[270px] sm:h-[370px] skeleton"></div>
         </section>
 
-        <section class="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-3">
+        <section class="grid grid-cols-4 sm:grid-cols-5 gap-2 sm:gap-2.5">
           <button type="button" data-go="anime" class="cat-tile">
             <i data-lucide="layout-grid" class="w-5 h-5" aria-hidden="true"></i>
             <span>Anime</span>
@@ -837,6 +909,22 @@
             <i data-lucide="clapperboard" class="w-5 h-5" aria-hidden="true"></i>
             <span>Series</span>
           </button>
+          <button type="button" data-go="schedule" class="cat-tile">
+            <i data-lucide="calendar-days" class="w-5 h-5" aria-hidden="true"></i>
+            <span>Jadwal</span>
+          </button>
+          <button type="button" data-go="party" class="cat-tile">
+            <i data-lucide="users" class="w-5 h-5" aria-hidden="true"></i>
+            <span>Nobar</span>
+          </button>
+          <button type="button" id="btn-gacha-watch" class="cat-tile">
+            <i data-lucide="shuffle" class="w-5 h-5 text-purple-300" aria-hidden="true"></i>
+            <span>Acak</span>
+          </button>
+          <button type="button" data-go="leaderboard" class="cat-tile">
+            <i data-lucide="trophy" class="w-5 h-5 text-amber-400" aria-hidden="true"></i>
+            <span>Top XP</span>
+          </button>
           <button type="button" data-go="ongoing" class="cat-tile">
             <i data-lucide="radio" class="w-5 h-5" aria-hidden="true"></i>
             <span>Ongoing</span>
@@ -845,6 +933,17 @@
             <i data-lucide="star" class="w-5 h-5" aria-hidden="true"></i>
             <span>Favorit</span>
           </button>
+        </section>
+
+        <section id="home-continue-sec" class="hidden space-y-3.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <span class="sec-bar"></span>
+              <h2 class="text-base sm:text-lg font-bold text-white">Lanjutkan Menonton</h2>
+            </div>
+            <button type="button" data-go="history" class="text-xs font-medium text-[#A78BFA] hover:text-white">Riwayat →</button>
+          </div>
+          <div id="home-continue-grid" class="flex gap-3 overflow-x-auto no-scrollbar pb-1"></div>
         </section>
 
         <section class="space-y-3.5">
@@ -923,6 +1022,14 @@
     icons();
 
     root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => navigate(b.dataset.go)));
+    document.getElementById('btn-gacha-watch')?.addEventListener('click', () => {
+      const pool = CATALOG_INDEX;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (!pick) return;
+      showToast(`Gacha: ${pick.title}`);
+      if (pick.kind === 'donghua') openDetail('donghua', pick.query, pick.title);
+      else openAnimeByQuery(pick.query);
+    });
     wireCards(document.getElementById('home-rec-grid'));
 
     function drawHomeAnime() {
@@ -937,9 +1044,58 @@
 
     document.getElementById('home-anime-sort')?.addEventListener('change', (e) => { state.animeSort = e.target.value; drawHomeAnime(); });
     drawHomeAnime();
+    renderHomeContinueWatching();
     hydratePosters(CATALOG_INDEX.map((c) => c.title));
     loadLiveHomeData();
     loadHomeMovies();
+  }
+
+  function renderHomeContinueWatching() {
+    const sec = document.getElementById('home-continue-sec');
+    const grid = document.getElementById('home-continue-grid');
+    if (!sec || !grid) return;
+    const hist = getHistory();
+    if (!hist.length) {
+      sec.classList.add('hidden');
+      return;
+    }
+    sec.classList.remove('hidden');
+    grid.innerHTML = hist.slice(0, 8).map((h) => {
+      const secNum = Number(h.watchedSeconds) || 0;
+      const pct = Math.min(100, Math.max(8, Math.round((secNum / 1200) * 100)));
+      const src = getPosterSrc(h.poster, h.seriesTitle);
+      return `
+        <button type="button" data-cw-k="${esc(h.kind)}" data-cw-id="${esc(h.seriesKey)}" data-cw-ep="${esc(h.epId || h.epNumber || '')}" data-cw-t="${esc(h.seriesTitle)}" data-cw-sec="${secNum}" data-cw-srv="${esc(h.serverName || '')}" class="shrink-0 w-[210px] sm:w-[235px] panel-box overflow-hidden text-left hover:border-purple-400/60 transition-colors group">
+          <div class="relative aspect-video w-full bg-[#1B1728] overflow-hidden">
+            <img src="${esc(src)}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" onerror="window.rescuePoster(this,'${escAttr(h.seriesTitle)}')" />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent"></div>
+            <span class="absolute top-2 right-2 w-7 h-7 rounded-full bg-[#7C3AED]/90 text-white flex items-center justify-center shadow-lg">
+              <i data-lucide="play" class="w-3.5 h-3.5 fill-current" aria-hidden="true"></i>
+            </span>
+            <div class="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between gap-1 font-mono-code text-[10px]">
+              <span class="px-1.5 py-0.5 rounded bg-black/75 text-purple-200 font-semibold">${esc(h.epLabel || 'EP 1')}</span>
+              <span class="text-white/90">${formatDuration(secNum)}</span>
+            </div>
+            <div class="absolute inset-x-0 bottom-0 h-1 bg-white/20"><div class="h-full bg-[#8B5CF6]" style="width:${pct}%"></div></div>
+          </div>
+          <div class="p-2.5">
+            <div class="text-xs font-semibold text-white truncate">${esc(h.seriesTitle)}</div>
+            <div class="text-[10px] text-[#A6A0B8] truncate mt-0.5">${formatWatchDate(h.watchedAt)}</div>
+          </div>
+        </button>
+      `;
+    }).join('');
+    icons();
+    grid.querySelectorAll('[data-cw-k]').forEach((b) => {
+      b.addEventListener('click', () => openWatch({
+        kind: b.dataset.cwK,
+        seriesKey: b.dataset.cwId,
+        seriesTitle: b.dataset.cwT,
+        epParam: b.dataset.cwEp,
+        resumeSec: Number(b.dataset.cwSec) || 0,
+        preferredServer: b.dataset.cwSrv || '',
+      }));
+    });
   }
 
   async function loadHomeMovies() {
@@ -1480,6 +1636,443 @@
     hydratePosters(filtered.map((x) => x.title));
   }
 
+  // ==================== 7B. JADWAL RILIS HARIAN & WATCH PARTY ====================
+  async function renderSchedulePage() {
+    const root = document.getElementById('app-content');
+    const DAYS = [
+      { key: 'monday', label: 'Senin' },
+      { key: 'tuesday', label: 'Selasa' },
+      { key: 'wednesday', label: 'Rabu' },
+      { key: 'thursday', label: 'Kamis' },
+      { key: 'friday', label: 'Jumat' },
+      { key: 'saturday', label: 'Sabtu' },
+      { key: 'sunday', label: 'Minggu' },
+    ];
+    const dayKeys = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    if (!state.scheduleDay) state.scheduleDay = dayKeys[new Date().getDay()] || 'monday';
+    const activeDay = state.scheduleDay;
+
+    root.innerHTML = `
+      <div class="space-y-6">
+        <div>
+          <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Update Mingguan</div>
+          <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Jadwal Rilis Donghua</h1>
+        </div>
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1" role="tablist">
+          ${DAYS.map((d) => `<button type="button" role="tab" aria-selected="${d.key === activeDay}" data-sday="${d.key}" class="filter-pill shrink-0">${d.label}</button>`).join('')}
+        </div>
+        <div id="sched-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">${skeletons(10)}</div>
+      </div>
+    `;
+
+    root.querySelectorAll('[data-sday]').forEach((b) => b.addEventListener('click', () => {
+      state.scheduleDay = b.dataset.sday;
+      renderSchedulePage();
+    }));
+
+    const grid = document.getElementById('sched-grid');
+    try {
+      const data = await apiGet(API_CONFIG.endpoints.donghuaSchedule(activeDay));
+      const list = Array.isArray(data.results) ? data.results : (Array.isArray(data) ? data : []);
+      if (!list.length) {
+        grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Belum ada jadwal rilis untuk hari ini.</div>`;
+        return;
+      }
+      grid.innerHTML = list.map((it) => {
+        const t = cleanDonghuaTitle(it.title);
+        return renderPosterCard({
+          kind: 'donghua',
+          key: t,
+          title: t,
+          poster: it.poster,
+          badgeLeft: it.time || it.episode || 'Rilis',
+          badgeRight: 'Jadwal',
+          meta: it.type || 'Donghua Sub Indo',
+        });
+      }).join('');
+      wireCards(grid);
+      hydratePosters(list.map((x) => cleanDonghuaTitle(x.title)));
+    } catch (err) {
+      grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Gagal memuat jadwal rilis (${esc(err.message)}).</div>`;
+    }
+  }
+
+  function makeRoomCode() {
+    return Math.random().toString(36).substring(2, 8).toUpperCase();
+  }
+
+  function getRoomShareUrl(code) {
+    const base = window.location.href.split('#')[0];
+    return `${base}#room-${encodeURIComponent(code)}`;
+  }
+
+  async function renderWatchPartyPage(roomCodeInput = '') {
+    const root = document.getElementById('app-content');
+    const code = String(roomCodeInput || state.roomId || '').trim().toUpperCase();
+    state.roomId = code;
+
+    if (!code) {
+      const hist = getHistory();
+      const latest = hist[0] || null;
+      root.innerHTML = `
+        <div class="max-w-2xl mx-auto space-y-6">
+          <div class="panel-box p-6 sm:p-8 space-y-5">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl bg-[#6D28D9]/25 border border-purple-400/35 flex items-center justify-center text-purple-300">
+                <i data-lucide="users" class="w-5 h-5" aria-hidden="true"></i>
+              </div>
+              <div>
+                <div class="font-mono-code text-[11px] text-purple-300 uppercase tracking-wider">Firebase Live Sync</div>
+                <h1 class="text-xl sm:text-2xl font-bold text-white">Nonton Bareng (Watch Party)</h1>
+              </div>
+            </div>
+            <p class="text-xs sm:text-sm text-[#A6A0B8] leading-relaxed">Buat ruang nonton bareng dan bagikan link room-nya ke temanmu. Judul, episode, dan live chat otomatis tersinkronisasi real-time.</p>
+
+            <div class="grid sm:grid-cols-2 gap-3 pt-1">
+              <button type="button" id="btn-create-room" class="btn-primary !justify-center">
+                <i data-lucide="plus-circle" class="w-4 h-4" aria-hidden="true"></i>
+                <span>Buat Room Baru</span>
+              </button>
+              <form id="form-join-room" class="flex gap-2">
+                <input id="inp-join-code" type="text" maxlength="10" placeholder="Kode room (mis. A7K92B)" class="flex-1 min-h-[42px] px-3 py-2 rounded-lg bg-[#0B0A0F] border border-white/12 text-xs text-white uppercase font-mono-code placeholder:normal-case placeholder:text-[#726C85]" />
+                <button type="submit" class="btn-secondary !min-h-[42px] !px-4 !text-xs">Gabung</button>
+              </form>
+            </div>
+
+            ${latest ? `
+              <div class="pt-3 border-t border-white/10 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="text-[11px] text-[#A6A0B8]">Tontonan terakhir kamu:</div>
+                  <div class="text-xs font-semibold text-white truncate">${esc(latest.seriesTitle)} (${esc(latest.epLabel || 'EP 1')})</div>
+                </div>
+                <button type="button" id="btn-room-from-last" class="btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs shrink-0">Nobar Ini →</button>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+      icons();
+
+      const createWithMedia = async (mediaObj) => {
+        const newCode = makeRoomCode();
+        const user = getSession();
+        const hostName = user?.username || 'Host 7H';
+        const roomPayload = {
+          code: newCode,
+          host: hostName,
+          media: mediaObj,
+          updatedAt: Date.now(),
+          messages: [{ id: Date.now().toString(36), user: 'System', text: `${hostName} membuat room #${newCode}`, at: Date.now() }],
+        };
+        saveJSON(`7h_room_${newCode}`, roomPayload);
+        if (fbDb) {
+          try { await withTimeout(fbDb.collection('watch_rooms').doc(newCode).set(roomPayload), 3500); } catch {}
+        }
+        try { window.history.replaceState({ route: 'party', roomId: newCode }, '', `#room-${newCode}`); } catch {}
+        renderWatchPartyPage(newCode);
+      };
+
+      document.getElementById('btn-create-room').addEventListener('click', () => {
+        createWithMedia({
+          kind: latest?.kind || 'movie',
+          seriesKey: latest?.seriesKey || '969681',
+          seriesTitle: latest?.seriesTitle || 'Spider-Man: Brand New Day',
+          poster: latest?.poster || '',
+          epParam: latest?.epId || latest?.epNumber || '1:1',
+          epLabel: latest?.epLabel || 'Full Movie',
+        });
+      });
+
+      document.getElementById('btn-room-from-last')?.addEventListener('click', () => {
+        createWithMedia({
+          kind: latest.kind,
+          seriesKey: latest.seriesKey,
+          seriesTitle: latest.seriesTitle,
+          poster: latest.poster || '',
+          epParam: latest.epId || latest.epNumber || '1:1',
+          epLabel: latest.epLabel || 'EP 1',
+        });
+      });
+
+      document.getElementById('form-join-room').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = document.getElementById('inp-join-code').value.trim().toUpperCase();
+        if (!val) return;
+        try { window.history.replaceState({ route: 'party', roomId: val }, '', `#room-${val}`); } catch {}
+        renderWatchPartyPage(val);
+      });
+      return;
+    }
+
+    // Active room view
+    root.innerHTML = `
+      <div class="space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <button type="button" id="btn-leave-room" class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">← Keluar Room</button>
+            <span class="px-2.5 py-1 rounded bg-[#6D28D9]/25 border border-purple-400/35 font-mono-code text-xs font-bold text-purple-200">ROOM #${esc(code)}</span>
+          </div>
+          <button type="button" id="btn-copy-room" class="btn-primary !min-h-[36px] !py-1 !px-3.5 !text-xs">
+            <i data-lucide="share-2" class="w-3.5 h-3.5" aria-hidden="true"></i>
+            <span>Salin Link Nobar</span>
+          </button>
+        </div>
+
+        <div class="grid lg:grid-cols-3 gap-4">
+          <div class="lg:col-span-2 space-y-3">
+            <div id="room-stage" class="aspect-video w-full rounded-xl overflow-hidden bg-black border border-white/10">
+              <div class="w-full h-full skeleton"></div>
+            </div>
+            <div class="panel-box p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div id="room-media-title" class="text-sm sm:text-base font-bold text-white truncate">Memuat ruang nobar...</div>
+                <div id="room-media-sub" class="text-xs text-[#A6A0B8] mt-0.5">Sinkronisasi real-time</div>
+              </div>
+              <form id="room-change-form" class="flex gap-2">
+                <input id="room-search-inp" type="search" placeholder="Ganti film/anime..." class="w-40 sm:w-48 min-h-[36px] px-3 py-1 rounded-lg bg-[#0B0A0F] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
+                <button type="submit" class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">Ganti</button>
+              </form>
+            </div>
+            <div id="room-pick-results" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+          </div>
+
+          <div class="panel-box p-3.5 flex flex-col h-[420px] lg:h-auto">
+            <div class="flex items-center justify-between pb-2.5 border-b border-white/10">
+              <span class="font-mono-code text-xs font-semibold text-white">LIVE CHAT ROOM</span>
+              <span class="text-[11px] text-emerald-400">● Online</span>
+            </div>
+            <div id="room-chat-list" class="flex-1 overflow-y-auto space-y-2.5 py-3 pr-1"></div>
+            <form id="room-chat-form" class="flex gap-2 pt-2 border-t border-white/10">
+              <input id="room-chat-inp" type="text" placeholder="Ketik pesan nobar..." class="flex-1 min-h-[38px] px-3 py-1.5 rounded-full bg-[#0B0A0F] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
+              <button type="submit" class="w-9 h-9 rounded-full bg-[#6D28D9] text-white flex items-center justify-center shrink-0">
+                <i data-lucide="send" class="w-3.5 h-3.5" aria-hidden="true"></i>
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+    icons();
+
+    document.getElementById('btn-leave-room').addEventListener('click', () => {
+      state.roomId = '';
+      try { window.history.replaceState({ route: 'party' }, '', '#party'); } catch {}
+      renderWatchPartyPage('');
+    });
+
+    document.getElementById('btn-copy-room').addEventListener('click', () => {
+      const link = getRoomShareUrl(code);
+      if (navigator.share) navigator.share({ title: `Nobar 7HEAVENLY #${code}`, url: link }).catch(() => {});
+      else if (navigator.clipboard) navigator.clipboard.writeText(link).then(() => showToast('Link Watch Party disalin!')).catch(() => showToast(link));
+      else showToast(link);
+    });
+
+    let currentRoomData = loadJSON(`7h_room_${code}`, {
+      code,
+      host: 'Host',
+      media: { kind: 'movie', seriesKey: '969681', seriesTitle: 'Spider-Man: Brand New Day', epParam: '1:1', epLabel: 'Full Movie' },
+      messages: [],
+    });
+    let renderedMediaSig = '';
+
+    async function applyRoomSnapshot(rData) {
+      if (!rData) return;
+      currentRoomData = rData;
+      saveJSON(`7h_room_${code}`, rData);
+      const m = rData.media || {};
+      const sig = `${m.kind}:${m.seriesKey}:${m.epParam}`;
+      const titleEl = document.getElementById('room-media-title');
+      const subEl = document.getElementById('room-media-sub');
+      if (titleEl) titleEl.textContent = m.seriesTitle || 'Ruang Nobar';
+      if (subEl) subEl.textContent = `${m.epLabel || 'Live'} · Host: ${rData.host || '7H'}`;
+
+      if (sig !== renderedMediaSig) {
+        renderedMediaSig = sig;
+        const stage = document.getElementById('room-stage');
+        if (stage) {
+          if (m.kind === 'movie' || m.kind === 'tv') {
+            const parts = String(m.epParam || '1:1').split(':');
+            const s = Math.max(1, parseInt(parts[0], 10) || 1);
+            const e = Math.max(1, parseInt(parts[1], 10) || 1);
+            const url = MOVIE_API_CONFIG.endpoints.playerUrl(m.seriesKey, m.kind, s, e, 1);
+            stage.innerHTML = `<iframe src="${esc(url)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
+          } else {
+            try {
+              const path = m.kind === 'donghua' ? API_CONFIG.endpoints.donghuaStream(m.seriesKey, m.epParam) : API_CONFIG.endpoints.animeStream(m.epParam);
+              const sData = await apiGet(path);
+              const srvs = m.kind === 'donghua' ? (sData.servers || []) : (sData.streams || []);
+              const picked = srvs[pickSubIndoServer(srvs)];
+              if (picked?.url) {
+                stage.innerHTML = `<iframe src="${esc(picked.url)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
+              }
+            } catch {}
+          }
+        }
+      }
+
+      const chatBox = document.getElementById('room-chat-list');
+      if (chatBox) {
+        const msgs = Array.isArray(rData.messages) ? rData.messages : [];
+        chatBox.innerHTML = msgs.map((msg) => `
+          <div class="text-xs space-y-0.5">
+            <div class="flex items-center gap-1.5">
+              <span class="font-semibold text-purple-300">${esc(msg.user || 'User')}</span>
+              <span class="text-[10px] text-[#726C85]">${formatRelativeTime(msg.at)}</span>
+            </div>
+            <p class="text-[#EEEEEE] leading-snug break-words">${esc(msg.text)}</p>
+          </div>
+        `).join('');
+        chatBox.scrollTop = chatBox.scrollHeight;
+      }
+    }
+
+    applyRoomSnapshot(currentRoomData);
+
+    if (fbDb) {
+      try {
+        activeRoomUnsub = fbDb.collection('watch_rooms').doc(code).onSnapshot((doc) => {
+          if (doc.exists) applyRoomSnapshot(doc.data());
+        });
+      } catch {}
+    }
+
+    document.getElementById('room-chat-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('room-chat-inp');
+      const txt = inp.value.trim();
+      if (!txt) return;
+      inp.value = '';
+      const user = getSession();
+      const msgObj = { id: Date.now().toString(36), user: user?.username || 'Tamu 7H', text: txt, at: Date.now() };
+      const nextMsgs = [...(currentRoomData.messages || []), msgObj].slice(-60);
+      currentRoomData = { ...currentRoomData, messages: nextMsgs, updatedAt: Date.now() };
+      applyRoomSnapshot(currentRoomData);
+      if (fbDb) {
+        try { await fbDb.collection('watch_rooms').doc(code).set(currentRoomData, { merge: true }); } catch {}
+      }
+    });
+
+    document.getElementById('room-change-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = document.getElementById('room-search-inp').value.trim();
+      if (!q) return;
+      const box = document.getElementById('room-pick-results');
+      box.classList.remove('hidden');
+      box.innerHTML = skeletons(4);
+      try {
+        const res = await movieGet(MOVIE_API_CONFIG.endpoints.search(q, 'multi', 1));
+        const list = (res.results || []).slice(0, 4);
+        if (!list.length) { box.innerHTML = `<div class="col-span-full text-xs text-[#A6A0B8]">Tidak ditemukan.</div>`; return; }
+        box.innerHTML = list.map((it) => `
+          <button type="button" data-rpick-k="${it.type === 'tv' ? 'tv' : 'movie'}" data-rpick-id="${esc(String(it.id))}" data-rpick-t="${esc(it.title)}" class="panel-box p-2 text-left hover:border-purple-400">
+            <div class="text-xs font-semibold text-white truncate">${esc(it.title)}</div>
+            <div class="text-[10px] text-[#A6A0B8]">${it.type === 'tv' ? 'Series (S1 EP1)' : 'Film'}</div>
+          </button>
+        `).join('');
+        box.querySelectorAll('[data-rpick-id]').forEach((b) => b.addEventListener('click', async () => {
+          box.classList.add('hidden');
+          const nextMedia = {
+            kind: b.dataset.rpickK,
+            seriesKey: b.dataset.rpickId,
+            seriesTitle: b.dataset.rpickT,
+            epParam: '1:1',
+            epLabel: b.dataset.rpickK === 'tv' ? 'S1 · EP 1' : 'Full Movie',
+          };
+          currentRoomData = { ...currentRoomData, media: nextMedia, updatedAt: Date.now() };
+          applyRoomSnapshot(currentRoomData);
+          if (fbDb) {
+            try { await fbDb.collection('watch_rooms').doc(code).set(currentRoomData, { merge: true }); } catch {}
+          }
+          showToast(`Memutar ${b.dataset.rpickT} di room!`);
+        }));
+      } catch {
+        box.innerHTML = `<div class="col-span-full text-xs text-[#A6A0B8]">Gagal mencari judul.</div>`;
+      }
+    });
+  }
+
+
+  async function renderLeaderboardPage() {
+    const root = document.getElementById('app-content');
+    const st = getStats();
+    const user = getSession();
+    const curName = user?.username || 'Kamu (Lokal)';
+    const curXp = Number(st.xp) || 0;
+    const curEps = Number(st.epsWatched) || 0;
+
+    const baseMembers = [
+      { username: 'HeavenlyLord', xp: 1850, eps: 74, badge: 'Founder' },
+      { username: 'DaoSeeker_ID', xp: 1420, eps: 56, badge: 'Marathoner' },
+      { username: 'Kultivator99', xp: 1180, eps: 47, badge: 'Donghua Fan' },
+      { username: 'CinephileIndo', xp: 940, eps: 37, badge: 'Movie Buff' },
+      { username: 'NightWatcher', xp: 760, eps: 30, badge: 'Midnight' },
+      { username: 'BladeRunner7H', xp: 590, eps: 23, badge: 'Active' },
+      { username: 'SubIndoHunter', xp: 430, eps: 17, badge: 'Collector' },
+      { username: 'SakuraStream', xp: 290, eps: 11, badge: 'Rising' },
+    ];
+
+    let cloudMembers = [];
+    if (fbDb) {
+      try {
+        const snap = await withTimeout(fbDb.collection('users').orderBy('stats.xp', 'desc').limit(10).get(), 3500);
+        if (snap && !snap.empty) {
+          snap.forEach((doc) => {
+            const d = doc.data() || {};
+            const uname = d.profile?.username;
+            const uxp = Number(d.stats?.xp) || 0;
+            const ueps = Number(d.stats?.epsWatched) || 0;
+            if (uname) cloudMembers.push({ username: uname, xp: uxp, eps: ueps, badge: 'Cloud Member' });
+          });
+        }
+      } catch {}
+    }
+
+    const merged = [...cloudMembers, ...baseMembers];
+    const selfIdx = merged.findIndex((m) => m.username.toLowerCase() === curName.toLowerCase());
+    if (selfIdx >= 0) {
+      merged[selfIdx] = { ...merged[selfIdx], xp: Math.max(merged[selfIdx].xp, curXp), eps: Math.max(merged[selfIdx].eps, curEps), badge: 'Kamu' };
+    } else {
+      merged.push({ username: curName, xp: curXp, eps: curEps, badge: 'Kamu' });
+    }
+    merged.sort((a, b) => b.xp - a.xp);
+    const top10 = merged.slice(0, 10);
+
+    root.innerHTML = `
+      <div class="max-w-3xl mx-auto space-y-6">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Peringkat Komunitas</div>
+            <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Top Member 7HEAVENLY</h1>
+          </div>
+          <span class="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 font-mono-code text-xs text-[#E5C07B]">XP Kamu: ${curXp}</span>
+        </div>
+
+        <div class="panel-box divide-y divide-white/10">
+          ${top10.map((m, i) => {
+            const rk = getRank(m.xp);
+            const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
+            const isMe = m.badge === 'Kamu';
+            return `
+              <div class="p-3.5 sm:p-4 flex items-center justify-between gap-3 ${isMe ? 'bg-[#6D28D9]/15' : ''}">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="w-7 text-center font-mono-code text-sm font-bold ${i < 3 ? 'text-base' : 'text-[#A6A0B8]'} shrink-0">${medal}</span>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-sm font-bold text-white truncate">${esc(m.username)}</span>
+                      <span class="px-1.5 py-0.5 rounded bg-white/10 font-mono-code text-[10px] text-purple-200">${esc(m.badge)}</span>
+                    </div>
+                    <div class="text-[11px] text-[#A6A0B8] font-mono-code mt-0.5">Lv.${rk.level} · ${esc(rk.tier)} · ${m.eps} Ep</div>
+                  </div>
+                </div>
+                <div class="font-mono-code text-xs sm:text-sm font-bold text-[#E5C07B] shrink-0">${m.xp} XP</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }
+
   // ==================== 8. UNIFIED SEARCH ====================
   async function renderSearchPage(query) {
     const q = String(query || '').trim();
@@ -1682,6 +2275,10 @@
       const countryStr = isXyurei ? (Array.isArray(data.countries) ? data.countries[0] : '') : (data.country || '');
       const releasedStr = isXyurei ? (data.year || data.release_date || '') : (data.released || '');
       const castList = isXyurei && Array.isArray(data.cast) ? data.cast.slice(0, 10) : [];
+      const trailerList = isXyurei && Array.isArray(data.trailers) ? data.trailers.slice(0, 6) : [];
+      const recList = isXyurei && Array.isArray(data.recommendations) ? data.recommendations.slice(0, 10) : [];
+      const tvSeasons = isXyurei && d.kind === 'tv' && Array.isArray(data.seasons) ? data.seasons : [];
+      if (tvSeasons.length && !d.selectedSeason) d.selectedSeason = Number(tvSeasons[0].season) || 1;
 
       root.innerHTML = `
         <div class="space-y-8">
@@ -1712,10 +2309,38 @@
                   ${firstEp ? `<button type="button" id="btn-w-first" class="btn-primary"><i data-lucide="play" class="w-4 h-4 fill-current" aria-hidden="true"></i><span>${d.kind === 'movie' ? 'Tonton Film' : 'Mulai EP 1'}</span></button>` : ''}
                   ${latestEp && latestEp !== firstEp ? `<button type="button" id="btn-w-lat" class="btn-secondary"><span>Episode Terbaru (${esc(latestEp.episode)})</span></button>` : ''}
                   <button type="button" id="btn-fav" class="btn-secondary"><i data-lucide="bookmark" class="w-4 h-4 ${fav ? 'fill-purple-400 text-purple-400' : ''}" aria-hidden="true"></i><span>${fav ? 'Di Favorit' : 'Favorit'}</span></button>
+                  <button type="button" id="btn-add-playlist" class="btn-secondary"><i data-lucide="list-plus" class="w-4 h-4 text-purple-300" aria-hidden="true"></i><span>+ Playlist</span></button>
+                  <button type="button" id="btn-nobar-det" class="btn-secondary"><i data-lucide="users" class="w-4 h-4 text-purple-300" aria-hidden="true"></i><span>Nobar</span></button>
                 </div>
               </div>
             </div>
           </section>
+
+          ${trailerList.length ? `
+          <section class="space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base sm:text-lg font-bold text-white">Trailer Resmi</h2>
+              <span class="font-mono-code text-[11px] text-[#A6A0B8]">${trailerList.length} video</span>
+            </div>
+            <div id="det-trailer-box" class="hidden panel-box overflow-hidden">
+              <div class="aspect-video w-full bg-black relative">
+                <iframe id="det-trailer-iframe" src="" class="w-full h-full border-0" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>
+              </div>
+            </div>
+            <div class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+              ${trailerList.map((tr) => `
+                <button type="button" data-tr-url="${esc(tr.url)}" class="shrink-0 px-3.5 py-2 rounded-lg bg-[#14111D] hover:bg-[#1E192C] border border-white/12 text-left flex items-center gap-2.5 max-w-[240px]">
+                  <span class="w-7 h-7 rounded-full bg-[#6D28D9]/30 text-purple-300 flex items-center justify-center shrink-0">
+                    <i data-lucide="play" class="w-3.5 h-3.5 fill-current" aria-hidden="true"></i>
+                  </span>
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-white truncate">${esc(tr.name || 'Trailer')}</div>
+                    <div class="text-[10px] text-[#A6A0B8]">${esc(tr.type || 'Trailer')}</div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </section>` : ''}
 
           ${castList.length ? `
           <section class="space-y-3">
@@ -1735,7 +2360,13 @@
 
           <section class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <h2 class="text-base sm:text-lg font-bold text-white">${d.kind === 'movie' ? 'Pemutar Film' : 'Daftar Episode'} <span class="font-mono-code text-xs text-purple-300 ml-1">(${episodes.length})</span></h2>
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <h2 class="text-base sm:text-lg font-bold text-white">${d.kind === 'movie' ? 'Pemutar Film' : 'Daftar Episode'} <span class="font-mono-code text-xs text-purple-300 ml-1">(${episodes.length})</span></h2>
+                ${tvSeasons.length > 1 ? `
+                <select id="det-season-sel" aria-label="Pilih Season" class="min-h-[34px] px-2.5 py-1 rounded-md bg-[#14111D] border border-purple-400/35 text-xs font-semibold text-purple-200">
+                  ${tvSeasons.map((s) => `<option value="${Number(s.season)}" ${Number(s.season) === Number(d.selectedSeason) ? 'selected' : ''}>Season ${Number(s.season)} (${Number(s.episodes) || 0} EP)</option>`).join('')}
+                </select>` : ''}
+              </div>
               ${d.kind !== 'movie' ? `
               <div class="flex items-center gap-2">
                 <input id="ep-filter" type="search" placeholder="Cari nomor ep…" class="w-36 sm:w-44 min-h-[36px] px-3 py-1 rounded-md bg-[#14111D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
@@ -1744,6 +2375,23 @@
             </div>
             <div id="det-ep-grid" class="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2"></div>
           </section>
+
+          ${recList.length ? `
+          <section class="space-y-3.5 pt-2 border-t border-white/10">
+            <h2 class="text-base sm:text-lg font-bold text-white">Rekomendasi Serupa</h2>
+            <div id="det-rec-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
+              ${recList.map((r) => renderPosterCard({
+                kind: r.type === 'tv' ? 'tv' : 'movie',
+                key: String(r.id),
+                title: r.title,
+                poster: r.poster,
+                badgeLeft: r.year || (r.release_date || '').slice(0, 4) || 'HD',
+                badgeRight: r.type === 'tv' ? 'Series' : 'Film',
+                meta: (r.language || 'Sub Indo').toUpperCase(),
+                rating: r.rating && Number(r.rating) > 0 ? Number(r.rating).toFixed(1) : '',
+              })).join('')}
+            </div>
+          </section>` : ''}
         </div>
       `;
       icons();
@@ -1762,21 +2410,86 @@
         icons();
       });
 
+      document.getElementById('btn-add-playlist')?.addEventListener('click', () => {
+        let pls = getPlaylists();
+        if (!pls.length) {
+          const def = createPlaylist('Tontonan Nanti');
+          if (def) pls = [def];
+        }
+        const names = pls.map((p, idx) => `${idx + 1}. ${p.name} (${(p.items || []).length})`).join('\n');
+        const pick = window.prompt(`Pilih nomor playlist atau ketik nama playlist baru:\n${names}\n(Ketik "0" untuk buat playlist baru)`, '1');
+        if (pick === null) return;
+        const trimmed = pick.trim();
+        let targetPl = null;
+        if (trimmed === '0') {
+          const newName = window.prompt('Nama playlist baru:', 'Koleksi Seru');
+          if (newName && newName.trim()) targetPl = createPlaylist(newName.trim());
+        } else {
+          const num = parseInt(trimmed, 10);
+          if (num >= 1 && num <= pls.length) targetPl = pls[num - 1];
+          else if (trimmed.length > 0) targetPl = createPlaylist(trimmed);
+        }
+        if (!targetPl) return;
+        const added = addItemToPlaylist(targetPl.id, { kind: d.kind, key: seriesKey, title, poster });
+        showToast(added ? `Masuk ke playlist "${targetPl.name}"` : `Sudah ada di "${targetPl.name}"`);
+      });
+
+      document.getElementById('btn-nobar-det')?.addEventListener('click', async () => {
+        const newCode = makeRoomCode();
+        const user = getSession();
+        const hostName = user?.username || 'Host 7H';
+        const firstParam = firstEp ? (isXyurei ? firstEp.key : (d.kind === 'donghua' ? firstEp.number : firstEp.id)) : '1:1';
+        const roomPayload = {
+          code: newCode,
+          host: hostName,
+          media: { kind: d.kind, seriesKey, seriesTitle: title, poster, epParam: firstParam, epLabel: d.kind === 'movie' ? 'Full Movie' : 'EP 1' },
+          updatedAt: Date.now(),
+          messages: [{ id: Date.now().toString(36), user: 'System', text: `${hostName} memulai nobar ${title}`, at: Date.now() }],
+        };
+        saveJSON(`7h_room_${newCode}`, roomPayload);
+        if (fbDb) {
+          try { await withTimeout(fbDb.collection('watch_rooms').doc(newCode).set(roomPayload), 3500); } catch {}
+        }
+        state.roomId = newCode;
+        navigate('party', { roomId: newCode });
+      });
+
+      root.querySelectorAll('[data-tr-url]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const box = document.getElementById('det-trailer-box');
+          const ifr = document.getElementById('det-trailer-iframe');
+          if (box && ifr) {
+            box.classList.remove('hidden');
+            ifr.src = b.dataset.trUrl;
+            box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+      });
+
+      const recGridEl = document.getElementById('det-rec-grid');
+      if (recGridEl) wireCards(recGridEl);
+
       function drawEps() {
         const grid = document.getElementById('det-ep-grid');
-        let list = d.epSort === 'desc' && d.kind !== 'movie' ? [...episodes].reverse() : [...episodes];
+        let baseList = [...episodes];
+        if (tvSeasons.length > 1 && d.selectedSeason) {
+          baseList = baseList.filter((e) => Number(e.season) === Number(d.selectedSeason));
+        }
+        let list = d.epSort === 'desc' && d.kind !== 'movie' ? [...baseList].reverse() : [...baseList];
         if (d.epFilter) { const qf = d.epFilter.toLowerCase(); list = list.filter((e) => String(e.number ?? e.episode ?? '').toLowerCase().includes(qf)); }
         if (!list.length) { grid.innerHTML = `<div class="col-span-full text-xs text-[#A6A0B8] py-3">Episode tidak ditemukan.</div>`; return; }
         grid.innerHTML = list.map((ep, i) => {
-          const lb = isXyurei ? ep.episode : (d.kind === 'donghua' ? `EP ${ep.number}` : (ep.episode || `EP ${i + 1}`));
+          const lb = isXyurei ? (tvSeasons.length > 1 ? `EP ${ep.number}` : ep.episode) : (d.kind === 'donghua' ? `EP ${ep.number}` : (ep.episode || `EP ${i + 1}`));
           const kv = isXyurei ? ep.key : (d.kind === 'donghua' ? ep.number : ep.id);
-          return `<button type="button" data-epv="${esc(kv)}" class="ep-btn">${esc(lb)}</button>`;
+          const watched = isEpisodeWatched(d.kind, seriesKey, kv);
+          return `<button type="button" data-epv="${esc(kv)}" class="ep-btn ${watched ? 'opacity-65 border-purple-400/30' : ''}">${esc(lb)}${watched ? ' ✓' : ''}</button>`;
         }).join('');
         grid.querySelectorAll('[data-epv]').forEach((b) => b.addEventListener('click', () => {
           const found = episodes.find((e) => String(isXyurei ? e.key : (d.kind === 'donghua' ? e.number : e.id)) === String(b.dataset.epv));
           if (found) openEp(found);
         }));
       }
+      document.getElementById('det-season-sel')?.addEventListener('change', (e) => { d.selectedSeason = parseInt(e.target.value, 10) || 1; drawEps(); });
       document.getElementById('ep-filter')?.addEventListener('input', (e) => { d.epFilter = e.target.value.trim(); drawEps(); });
       document.getElementById('ep-sort')?.addEventListener('click', (e) => { d.epSort = d.epSort === 'desc' ? 'asc' : 'desc'; e.currentTarget.textContent = d.epSort === 'desc' ? 'Terbaru ↓' : 'Ep 1 ↑'; drawEps(); });
       drawEps();
@@ -1910,6 +2623,7 @@
         if (elapsedSec % 5 === 0) saveWatchProgress();
       }, 1000);
       awardXP(25, epKey);
+      markEpisodeWatched(w.kind, w.seriesKey, w.epParam || epNumStr);
 
       const curSrv = servers[w.serverIdx] || null;
       if (w.resumeSec >= 3) showToast(`Lanjut ${epNumStr} dari ${formatDuration(w.resumeSec)}`);
@@ -1919,8 +2633,21 @@
 
       root.innerHTML = `
         <div class="max-w-4xl mx-auto space-y-5">
-          <div id="watch-player-wrap" class="-mx-4 sm:mx-0 sm:rounded-xl overflow-hidden bg-black border-b sm:border border-white/10">
+          <div id="lights-off-backdrop" class="hidden fixed inset-0 bg-black/90 z-30 pointer-events-none transition-opacity"></div>
+          <div id="watch-player-wrap" class="relative z-40 -mx-4 sm:mx-0 sm:rounded-xl overflow-hidden bg-black border-b sm:border border-white/10">
             <div class="watch-aspect aspect-video w-full bg-[#07060B]"></div>
+            <div id="autonext-overlay" class="hidden absolute bottom-3 right-3 z-20 panel-box p-3 bg-[#14111D]/95 border-purple-400/50 flex items-center gap-3 max-w-xs">
+              <div class="text-xs">
+                <div class="font-semibold text-white">Episode Berikutnya</div>
+                <div id="autonext-countdown" class="font-mono-code text-[11px] text-purple-300">Otomatis dalam 5d...</div>
+              </div>
+              <button type="button" id="btn-autonext-now" class="btn-primary !min-h-[30px] !py-1 !px-2.5 !text-[11px]">Putar</button>
+              <button type="button" id="btn-autonext-cancel" class="btn-secondary !min-h-[30px] !py-1 !px-2 !text-[11px]">Batal</button>
+            </div>
+            <div id="touch-lock-banner" class="hidden absolute inset-0 z-30 bg-black/65 backdrop-blur-[1px] flex flex-col items-center justify-center gap-3">
+              <div class="text-xs font-mono-code text-purple-200">Layar Sentuh Dikunci</div>
+              <button type="button" id="btn-unlock-touch" class="btn-primary !min-h-[36px] !py-1 !px-4 !text-xs">Buka Kunci Layar</button>
+            </div>
           </div>
 
           <div class="space-y-2.5">
@@ -1942,9 +2669,26 @@
           </div>
 
           <div class="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+            ${w.kind !== 'movie' ? `
+            <button type="button" id="btn-prev-ep" disabled class="action-pill disabled:opacity-40">
+              <i data-lucide="skip-back" class="w-4 h-4" aria-hidden="true"></i>
+              <span>Prev</span>
+            </button>
+            <button type="button" id="btn-next-ep" disabled class="action-pill disabled:opacity-40">
+              <i data-lucide="skip-forward" class="w-4 h-4" aria-hidden="true"></i>
+              <span>Next</span>
+            </button>` : ''}
             <button type="button" id="btn-fullscreen-player" class="action-pill is-on">
               <i data-lucide="maximize-2" class="w-4 h-4" aria-hidden="true"></i>
               <span>Full</span>
+            </button>
+            <button type="button" id="btn-lights-off" class="action-pill ${state.lightsOff ? 'is-on' : ''}">
+              <i data-lucide="moon" class="w-4 h-4" aria-hidden="true"></i>
+              <span>Sinema</span>
+            </button>
+            <button type="button" id="btn-touch-lock" class="action-pill">
+              <i data-lucide="lock" class="w-4 h-4" aria-hidden="true"></i>
+              <span>Kunci</span>
             </button>
             <button type="button" id="btn-like-ep" class="action-pill">
               <i data-lucide="heart" class="w-4 h-4" aria-hidden="true"></i>
@@ -2057,7 +2801,7 @@
           }
           return;
         }
-        stage.innerHTML = `<iframe id="watch-iframe" src="${esc(appendStartTime(srv.url, w.resumeSec))}" title="${esc(seriesTitle)}" class="w-full h-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="no-referrer"></iframe>`;
+        stage.innerHTML = `<iframe id="watch-iframe" src="${esc(appendStartTime(srv.url, w.resumeSec))}" title="${esc(seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="no-referrer"></iframe>`;
       }
 
       mountWatchStage(curSrv);
@@ -2196,6 +2940,25 @@
         if (addComment(epKey, txt)) { inp.value = ''; drawComments(); showToast('Komentar terkirim.'); }
       });
 
+      const lightsBackdrop = document.getElementById('lights-off-backdrop');
+      if (lightsBackdrop && state.lightsOff) lightsBackdrop.classList.remove('hidden');
+
+      document.getElementById('btn-lights-off')?.addEventListener('click', (e) => {
+        state.lightsOff = !state.lightsOff;
+        e.currentTarget.classList.toggle('is-on', state.lightsOff);
+        document.getElementById('lights-off-backdrop')?.classList.toggle('hidden', !state.lightsOff);
+        showToast(state.lightsOff ? 'Mode Sinema aktif' : 'Mode Sinema mati');
+      });
+
+      document.getElementById('btn-touch-lock')?.addEventListener('click', () => {
+        document.getElementById('touch-lock-banner')?.classList.remove('hidden');
+        showToast('Layar sentuh dikunci');
+      });
+      document.getElementById('btn-unlock-touch')?.addEventListener('click', () => {
+        document.getElementById('touch-lock-banner')?.classList.add('hidden');
+        showToast('Layar sentuh dibuka');
+      });
+
       drawComments();
       updateWatchEpisodeNav();
     } catch (err) {
@@ -2241,6 +3004,26 @@
 
     const activePill = strip.querySelector('.is-active');
     if (activePill) activePill.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+
+    const curIdx = eps.findIndex((ep) => String(isXyureiTv ? ep.key : (w.kind === 'donghua' ? ep.number : ep.id)) === curKey);
+    const prevBtn = document.getElementById('btn-prev-ep');
+    const nextBtn = document.getElementById('btn-next-ep');
+    if (prevBtn) {
+      const prevEp = curIdx > 0 ? eps[curIdx - 1] : null;
+      prevBtn.disabled = !prevEp;
+      prevBtn.onclick = prevEp ? () => {
+        const pk = String(isXyureiTv ? prevEp.key : (w.kind === 'donghua' ? prevEp.number : prevEp.id));
+        openWatch({ ...w, epParam: pk });
+      } : null;
+    }
+    if (nextBtn) {
+      const nextEp = curIdx >= 0 && curIdx < eps.length - 1 ? eps[curIdx + 1] : null;
+      nextBtn.disabled = !nextEp;
+      nextBtn.onclick = nextEp ? () => {
+        const nk = String(isXyureiTv ? nextEp.key : (w.kind === 'donghua' ? nextEp.number : nextEp.id));
+        openWatch({ ...w, epParam: nk });
+      } : null;
+    }
 
     const expBtn = document.getElementById('btn-expand-eps');
     if (expBtn) expBtn.onclick = () => { full.classList.toggle('hidden'); };
@@ -2454,6 +3237,33 @@
             <div class="mt-6 flex flex-wrap gap-2.5">
               <button type="button" id="go-fav" class="btn-primary !text-xs">Favorit (${getFavorites().length})</button>
               <button type="button" id="go-hist" class="btn-secondary !text-xs">Riwayat (${getHistory().length})</button>
+              <button type="button" id="go-lb" class="btn-secondary !text-xs">Top XP</button>
+            </div>
+
+            <div id="profile-playlists-box" class="mt-6 pt-5 border-t border-white/10 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Playlist Pribadi (${getPlaylists().length})</span>
+                <button type="button" id="btn-new-pl-prof" class="btn-secondary !min-h-[30px] !py-0.5 !px-2.5 !text-[11px]">+ Buat Playlist</button>
+              </div>
+              ${getPlaylists().length ? `
+                <div class="grid sm:grid-cols-2 gap-2.5">
+                  ${getPlaylists().map((pl) => `
+                    <div class="p-3 rounded-lg bg-[#0B0A0F] border border-white/10 space-y-1.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-white truncate">${esc(pl.name)}</span>
+                        <span class="font-mono-code text-[10px] text-purple-300">${(pl.items || []).length} judul</span>
+                      </div>
+                      ${(pl.items || []).length ? `
+                        <div class="flex flex-wrap gap-1.5 pt-0.5">
+                          ${pl.items.slice(0, 4).map((it) => `
+                            <button type="button" data-pl-open-k="${esc(it.kind)}" data-pl-open-id="${esc(it.key)}" data-pl-open-t="${esc(it.title)}" class="px-2 py-0.5 rounded bg-white/5 hover:bg-purple-600/30 text-[10px] text-[#EEEEEE] truncate max-w-[140px]">${esc(it.title)}</button>
+                          `).join('')}
+                        </div>
+                      ` : `<div class="text-[10px] text-[#726C85]">Belum ada judul. Tambah dari halaman Detail (+ Playlist).</div>`}
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `<div class="text-xs text-[#726C85]">Belum ada playlist pribadi. Klik "+ Buat Playlist" untuk memulai.</div>`}
             </div>
           </div>
         </section>
@@ -2517,6 +3327,18 @@
     document.getElementById('btn-logout').addEventListener('click', async () => { if (fbAuth) { try { await fbAuth.signOut(); } catch {} } localStorage.removeItem(KEYS.session); renderTopProfile(); renderProfilePage(); showToast('Berhasil keluar.'); });
     document.getElementById('go-fav').addEventListener('click', () => navigate('favorites'));
     document.getElementById('go-hist').addEventListener('click', () => navigate('history'));
+    document.getElementById('go-lb')?.addEventListener('click', () => navigate('leaderboard'));
+    document.getElementById('btn-new-pl-prof')?.addEventListener('click', () => {
+      const nm = window.prompt('Nama playlist baru:', 'Nonton Weekend');
+      if (nm && nm.trim()) {
+        createPlaylist(nm.trim());
+        showToast('Playlist dibuat!');
+        renderProfilePage();
+      }
+    });
+    root.querySelectorAll('[data-pl-open-id]').forEach((b) => {
+      b.addEventListener('click', () => openDetail(b.dataset.plOpenK, b.dataset.plOpenId, b.dataset.plOpenT));
+    });
   }
 
   // ==================== 12. AUTH MODAL, PWA INSTALL & GLOBAL WIRING ====================
@@ -2802,12 +3624,21 @@
     }
   });
 
-  try {
-    if (window.history && typeof window.history.replaceState === 'function') {
-      window.history.replaceState({ route: 'home' }, '', '#home');
-    }
-  } catch {}
-  renderTopProfile();
-  icons();
-  renderHome();
+  const initHash = String(window.location.hash || '');
+  const roomMatch = initHash.match(/^#room-([A-Za-z0-9_-]+)/);
+  if (roomMatch && roomMatch[1]) {
+    state.roomId = roomMatch[1].toUpperCase();
+    renderTopProfile();
+    icons();
+    navigate('party', { roomId: state.roomId });
+  } else {
+    try {
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState({ route: 'home' }, '', '#home');
+      }
+    } catch {}
+    renderTopProfile();
+    icons();
+    renderHome();
+  }
 })();
