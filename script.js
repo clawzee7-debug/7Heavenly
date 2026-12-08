@@ -1409,11 +1409,12 @@
     }
   }
 
-  function openWatch({ kind, seriesKey, seriesTitle, poster = '', epParam = '', episodes = null, resumeSec = 0 }) {
+  function openWatch({ kind, seriesKey, seriesTitle, poster = '', epParam = '', episodes = null, resumeSec = 0, preferredServer = '' }) {
     state.watch = {
       kind, seriesKey, seriesTitle: seriesTitle || seriesKey, poster, epParam,
       episodes: Array.isArray(episodes) ? episodes : null,
       resumeSec: Math.max(0, Math.floor(Number(resumeSec) || 0)),
+      preferredServer: String(preferredServer || ''),
       streamData: null, serverIdx: 0, likedEp: false, commentSort: 'pop', showAllEps: false,
     };
     navigate('watch');
@@ -1449,7 +1450,14 @@
       w.streamData = data;
 
       const servers = w.kind === 'donghua' ? (Array.isArray(data.servers) ? data.servers : []) : (Array.isArray(data.streams) ? data.streams : []);
-      w.serverIdx = pickSubIndoServer(servers);
+      if (w.preferredServer && servers.length) {
+        const pref = w.preferredServer.toLowerCase();
+        const exactIdx = servers.findIndex((s) => String(s.name || '').toLowerCase() === pref);
+        const partialIdx = exactIdx >= 0 ? exactIdx : servers.findIndex((s) => String(s.name || '').toLowerCase().includes(pref));
+        w.serverIdx = partialIdx >= 0 ? partialIdx : pickSubIndoServer(servers);
+      } else {
+        w.serverIdx = pickSubIndoServer(servers);
+      }
       const seriesTitle = data.anime || w.seriesTitle;
       const epNumStr = w.kind === 'donghua' ? `EP ${data.episode || w.epParam || '?'}` : (String(data.title || '').match(/Episode\s+\d+/i)?.[0]?.replace(/Episode/i, 'EP') || 'EP 1');
       const epKey = `${w.kind}:${w.seriesKey}:${w.epParam || epNumStr}`;
@@ -1458,11 +1466,12 @@
       const prevHist = getHistory().find((h) => h.kind === w.kind && h.seriesKey === w.seriesKey && h.epLabel === epNumStr);
       let elapsedSec = prevHist && Number.isFinite(prevHist.watchedSeconds) ? prevHist.watchedSeconds : 0;
       const saveWatchProgress = () => {
+        const activeSrvName = servers[w.serverIdx]?.name || '';
         recordHistory({
           kind: w.kind, seriesKey: w.seriesKey, seriesTitle,
           poster: data.poster || w.poster, epId: w.kind === 'anime' ? w.epParam : '',
           epNumber: w.kind === 'donghua' ? (data.episode || w.epParam) : '',
-          epLabel: epNumStr, watchedSeconds: elapsedSec,
+          epLabel: epNumStr, watchedSeconds: elapsedSec, serverName: activeSrvName,
         });
       };
       saveWatchProgress();
@@ -1679,6 +1688,7 @@
           const picked = servers[idx];
           if (!picked) return;
           w.serverIdx = idx;
+          saveWatchProgress();
           document.getElementById('watch-iframe').src = appendStartTime(picked.url, w.resumeSec);
           const ext = document.getElementById('ext-player');
           if (ext) ext.href = picked.url;
@@ -1873,7 +1883,7 @@
           const pct = Math.min(100, Math.round((sec / 1200) * 100));
           return `
           <div class="panel-box p-3 flex items-center justify-between gap-3 hover:border-purple-400/50 transition-colors">
-            <button type="button" data-hk="${esc(h.kind)}" data-hid="${esc(h.seriesKey)}" data-hep="${esc(h.epId || h.epNumber || '')}" data-ht="${esc(h.seriesTitle)}" data-hsec="${sec}" class="flex items-center gap-3.5 min-w-0 flex-1 text-left">
+            <button type="button" data-hk="${esc(h.kind)}" data-hid="${esc(h.seriesKey)}" data-hep="${esc(h.epId || h.epNumber || '')}" data-ht="${esc(h.seriesTitle)}" data-hsec="${sec}" data-hsrv="${esc(h.serverName || '')}" class="flex items-center gap-3.5 min-w-0 flex-1 text-left">
               <div class="relative w-14 h-20 rounded-lg overflow-hidden bg-[#1B1728] shrink-0">
                 <img src="${esc(getPosterSrc(h.poster, h.seriesTitle))}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" onerror="window.rescuePoster(this,'${escAttr(h.seriesTitle)}')" />
                 <div class="absolute inset-x-0 bottom-0 h-1 bg-white/20">
@@ -1887,9 +1897,9 @@
                   <span class="text-[#EEEEEE]">• ${formatDuration(sec)}</span>
                   <span class="text-[#726C85] uppercase">· ${esc(h.kind)}</span>
                 </div>
-                <div class="text-[11px] text-[#A6A0B8] flex items-center gap-1">
-                  <i data-lucide="clock" class="w-3 h-3 text-purple-300 shrink-0" aria-hidden="true"></i>
-                  <span>${formatWatchDate(h.watchedAt)}</span>
+                <div class="text-[11px] text-[#A6A0B8] flex items-center gap-1.5 flex-wrap">
+                  <span class="inline-flex items-center gap-1"><i data-lucide="clock" class="w-3 h-3 text-purple-300 shrink-0" aria-hidden="true"></i>${formatWatchDate(h.watchedAt)}</span>
+                  ${h.serverName ? `<span class="text-[#726C85] truncate max-w-[140px]">· ${esc(h.serverName)}</span>` : ''}
                 </div>
               </div>
             </button>
@@ -1900,7 +1910,7 @@
       </div>
     `;
     icons();
-    root.querySelectorAll('[data-hk]').forEach((b) => b.addEventListener('click', () => openWatch({ kind: b.dataset.hk, seriesKey: b.dataset.hid, seriesTitle: b.dataset.ht, epParam: b.dataset.hep, resumeSec: Number(b.dataset.hsec) || 0 })));
+    root.querySelectorAll('[data-hk]').forEach((b) => b.addEventListener('click', () => openWatch({ kind: b.dataset.hk, seriesKey: b.dataset.hid, seriesTitle: b.dataset.ht, epParam: b.dataset.hep, resumeSec: Number(b.dataset.hsec) || 0, preferredServer: b.dataset.hsrv || '' })));
     root.querySelectorAll('[data-dhk]').forEach((b) => b.addEventListener('click', () => { removeHistory(b.dataset.dhk, b.dataset.dhid); renderHistoryPage(); }));
     document.getElementById('btn-clr-hist')?.addEventListener('click', () => { saveJSON(KEYS.history, []); renderHistoryPage(); showToast('Riwayat dihapus.'); });
   }
