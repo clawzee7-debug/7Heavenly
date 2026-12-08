@@ -304,7 +304,7 @@
       likes: 0,
       liked: false,
       text,
-      at: 'Baru saja',
+      createdAt: Date.now(),
     });
     all[epKey] = list.slice(0, 50);
     saveJSON(KEYS.comments, all);
@@ -470,6 +470,21 @@
     return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
   }
 
+  function formatRelativeTime(ts, fallback = '') {
+    if (!ts || !Number.isFinite(Number(ts))) return fallback || 'Baru saja';
+    const diff = Math.max(0, Math.floor((Date.now() - Number(ts)) / 1000));
+    if (diff < 45) return 'Baru saja';
+    const mins = Math.floor(diff / 60);
+    if (mins < 60) return `${mins} mnt lalu`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs} jam lalu`;
+    const days = Math.floor(hrs / 24);
+    if (days < 30) return `${days} hr lalu`;
+    const mos = Math.floor(days / 30);
+    if (mos < 12) return `${mos} bln lalu`;
+    return `${Math.floor(mos / 12)} thn lalu`;
+  }
+
   function formatWatchDate(ts) {
     if (!ts) return 'Baru saja';
     const d = new Date(ts);
@@ -622,13 +637,46 @@
     });
   }
 
+  function buildHistorySnapshot(route, opts = {}) {
+    const snap = { route };
+    if (route === 'watch' && state.watch) {
+      snap.watch = {
+        kind: state.watch.kind,
+        seriesKey: state.watch.seriesKey,
+        seriesTitle: state.watch.seriesTitle,
+        poster: state.watch.poster || '',
+        epParam: state.watch.epParam || '',
+        resumeSec: state.watch.resumeSec || 0,
+        preferredServer: state.watch.preferredServer || '',
+      };
+    } else if (route === 'detail' && state.detail) {
+      snap.detail = { kind: state.detail.kind, key: state.detail.key, titleHint: state.detail.titleHint || '' };
+    } else if (route === 'search') {
+      snap.query = opts.query ?? state.searchQuery;
+    }
+    return snap;
+  }
+
   function navigate(route, opts = {}) {
+    const fromPop = Boolean(opts && opts._fromPop);
     closeMobileSidebar();
     clearInterval(heroTimer);
     stopWatchTimer();
     document.body.classList.toggle('watch-mode', route === 'watch');
     state.route = route;
     setActiveSidebar(route);
+
+    if (!fromPop && window.history && typeof window.history.pushState === 'function') {
+      const snap = buildHistorySnapshot(route, opts);
+      try {
+        if (!window.history.state) {
+          window.history.replaceState({ route: 'home' }, '', '#home');
+        }
+        if (route !== 'home' || (window.history.state && window.history.state.route !== 'home')) {
+          window.history.pushState(snap, '', `#${route}`);
+        }
+      } catch {}
+    }
     if (route === 'watch' && state.watch) {
       saveJSON(KEYS.lastRoute, {
         route: 'watch',
@@ -1733,7 +1781,7 @@
                 </div>
                 <div class="flex items-center gap-2">
                   <span class="px-1.5 py-0.5 rounded border font-mono-code text-[10px] font-semibold ${badgeCls}">Lv.${c.level || 1} · ${esc(c.grade || 'F')}</span>
-                  <span class="text-[11px] text-[#726C85]">· ${esc(c.at)}</span>
+                  <span class="text-[11px] text-[#726C85]">· ${esc(formatRelativeTime(c.createdAt, c.at))}</span>
                 </div>
                 <p class="text-sm text-[#EEEEEE] leading-relaxed pt-0.5">${esc(c.text)}</p>
                 <div class="flex items-center gap-4 pt-1 text-xs text-[#A6A0B8]">
@@ -2403,7 +2451,43 @@
     });
   }
 
-  // Init — Always start cleanly on Beranda
+  // Android / Browser Back Button Handler (keeps user inside app instead of exiting APK!)
+  window.addEventListener('popstate', (e) => {
+    const authOpen = document.getElementById('auth-modal')?.classList.contains('open');
+    const instOpen = document.getElementById('install-modal')?.classList.contains('open');
+    const sideOpen = document.getElementById('sidebar')?.classList.contains('open');
+    if (authOpen || instOpen || sideOpen) {
+      closeAuthModal();
+      closeInstallModal();
+      closeMobileSidebar();
+      try { window.history.pushState(buildHistorySnapshot(state.route), '', `#${state.route}`); } catch {}
+      return;
+    }
+
+    const snap = e.state;
+    if (!snap || !snap.route || snap.route === 'home') {
+      if (state.route !== 'home') {
+        navigate('home', { _fromPop: true });
+      }
+      return;
+    }
+    if (snap.route === 'watch' && snap.watch) {
+      state.watch = { ...snap.watch, episodes: null, streamData: null, serverIdx: 0, likedEp: false, commentSort: 'pop', showAllEps: false };
+      navigate('watch', { _fromPop: true });
+    } else if (snap.route === 'detail' && snap.detail) {
+      state.detail = { ...snap.detail, data: null, epSort: 'desc', epFilter: '' };
+      navigate('detail', { _fromPop: true });
+    } else {
+      navigate(snap.route, { query: snap.query || '', _fromPop: true });
+    }
+  });
+
+  // Init — Always start cleanly on Beranda & seed history state
+  try {
+    if (window.history && typeof window.history.replaceState === 'function') {
+      window.history.replaceState({ route: 'home' }, '', '#home');
+    }
+  } catch {}
   renderTopProfile();
   icons();
   renderHome();
