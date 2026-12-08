@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="id" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B0A0F" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="7Heavenly" />
+  <meta name="description" content="7HEAVENLY — Enter The World Beyond Imagination. Streaming Anime Jepang dan Donghua China." />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230B0A0F'/%3E%3Crect x='14' y='14' width='164' height='164' rx='30' fill='%236D28D9'/%3E%3Ctext x='96' y='118' text-anchor='middle' fill='%23FFFFFF' font-family='sans-serif' font-weight='800' font-size='74'%3E7H%3C/text%3E%3C/svg%3E" />
+  <title>7HEAVENLY — Enter The World Beyond Imagination.</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="selection:bg-purple-700/70 selection:text-white">
+  <div id="scroll-progress" aria-hidden="true"></div>
+  <div id="sidebar-backdrop" class="sidebar-backdrop lg:hidden"></div>
+
+  <div class="app-shell">
+    <!-- ==================== 1. SIDEBAR ==================== -->
+    <aside id="sidebar" aria-label="Menu navigasi">
+      <div class="px-5 h-[62px] flex items-center justify-between border-b border-white/10 shrink-0">
+        <button type="button" id="brand-logo" class="flex items-center gap-2.5 text-left">
+          <span class="w-8 h-8 rounded-lg bg-[#6D28D9] border border-purple-300/35 flex items-center justify-center font-mono-code text-xs font-bold text-white">7H</span>
+          <div class="leading-none">
+            <span class="block text-sm font-extrabold tracking-[0.12em] text-white">7HEAVENLY</span>
+            <span class="block text-[10px] text-[#726C85] mt-0.5">Anime &amp; Donghua</span>
+          </div>
+        </button>
+        <button type="button" id="btn-close-sidebar" aria-label="Tutup menu" class="lg:hidden w-8 h-8 rounded-md border border-white/10 flex items-center justify-center text-[#A6A0B8] hover:text-white">
+          <i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+        <div class="px-3 pb-1.5 font-mono-code text-[10px] uppercase tracking-wider text-[#726C85]">Jelajah</div>
+        <button type="button" data-route="home" aria-current="page" class="side-link">
+          <i data-lucide="home" class="w-4 h-4 shrink-0" aria-hidden="true"></i><span>Beranda</span>
+        </button>
+        <button type="button" data-route="anime" class="side-link">
+          <i data-lucide="tv" class="w-4 h-4 shrink-0" aria-hidden="true"></i><span>Anime</span>
+        </button>
+        <button type="button" data-route="donghua" class="side-link">
+          <i data-lucide="flame" class="w-4 h-4 shrink-0" aria-hidden="true"></i><span>Donghua</span>
+        </button>
+        <button type="button" data-route="ongoing" class="side-link">
+          <i data-lucide="radio" class="w-4 h-4 shrink-0" aria-hidden="true"></i><span>Ongoing</span>
+        </button>
+        <button type="button" data-route="completed" class="side-link">
+          <i data-lucide="check-circle-2" class="w-4 h-4 shrink-0" aria-hidden="true"></i><span>Completed</span>
+        </button>
+        <button type="button" data-route="genre" class="side-link">
+          <i data-lucide="tags" class="w-4 h-4 shrink-0" aria-hidden="true"></i><span>Genre</span>
+        </button>
+
+        <div class="pt-4 px-3 pb-1.5 font-mono-code text-[10px] uppercase tracking-wider text-[#726C85]">Pribadi</div>
+        <button type="button" data-route="favorites" class="side-link">
+          <i data-lucide="bookmark" class="w-4 h-4 shrink-0" aria-hidden="true"></i><span>Favorit</span>
+        </button>
+        <button type="button" data-route="history" class="side-link">
+          <i data-lucide="history" class="w-4 h-4 shrink-0" aria-hidden="true"></i><span>Riwayat</span>
+        </button>
+      </nav>
+
+      <div class="p-3 border-t border-white/10 shrink-0">
+        <button type="button" id="btn-install-sidebar" class="btn-secondary w-full !min-h-[38px] !py-1.5 !text-xs">
+          <i data-lucide="download" class="w-3.5 h-3.5 text-purple-300" aria-hidden="true"></i>
+          <span>Install App (Chrome)</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN CONTENT WRAPPER ==================== -->
+    <div class="main-wrapper">
+      <!-- 2. TOP NAVBAR (Mobile App Bar + Desktop Search Bar) -->
+      <header id="topbar">
+        <div class="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 flex-1 max-w-lg min-w-0">
+            <button type="button" id="btn-open-sidebar" aria-label="Buka menu" class="lg:hidden w-9 h-9 rounded-lg flex items-center justify-center text-[#EEEEEE] hover:bg-white/5 shrink-0">
+              <i data-lucide="menu" class="w-5 h-5" aria-hidden="true"></i>
+            </button>
+
+            <!-- Stylized 7HEAVENLY Brand Wordmark on Mobile (matches reference) -->
+            <button type="button" id="mobile-top-brand" class="lg:hidden flex items-center gap-0.5 shrink-0">
+              <span class="text-2xl font-black italic text-[#8B5CF6] leading-none">7</span>
+              <span class="text-base font-extrabold italic tracking-wider text-white leading-none">HEAVENLY</span>
+              <span class="text-[10px] text-[#A78BFA] -mt-2 ml-0.5">✦</span>
+            </button>
+
+            <form id="global-search-form" class="hidden sm:flex flex-1 relative items-center">
+              <i data-lucide="search" class="w-4 h-4 text-[#726C85] absolute left-3.5 pointer-events-none" aria-hidden="true"></i>
+              <input
+                id="global-search-input"
+                type="search"
+                placeholder="Cari judul Anime atau Donghua…"
+                aria-label="Cari judul anime atau donghua"
+                class="w-full min-h-[38px] pl-10 pr-3 py-1.5 rounded-lg bg-[#14111D] border border-white/10 focus:border-purple-500 text-xs sm:text-sm text-[#EEEEEE] placeholder:text-[#726C85]"
+              />
+            </form>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0 relative">
+            <button type="button" id="btn-mobile-search" aria-label="Cari" class="sm:hidden w-9 h-9 rounded-full flex items-center justify-center text-[#EEEEEE] hover:bg-white/5">
+              <i data-lucide="search" class="w-5 h-5" aria-hidden="true"></i>
+            </button>
+
+            <button type="button" id="btn-notif" aria-label="Notifikasi rilis" class="w-9 h-9 rounded-full flex items-center justify-center text-[#EEEEEE] hover:bg-white/5 relative">
+              <i data-lucide="bell" class="w-5 h-5" aria-hidden="true"></i>
+              <span class="min-w-[16px] h-4 px-1 rounded-full bg-[#7C3AED] text-[9px] font-bold text-white flex items-center justify-center absolute top-0.5 right-0.5">3</span>
+            </button>
+
+            <div id="notif-popover" class="hidden absolute right-0 top-12 w-72 sm:w-80 rounded-xl bg-[#14111D] border border-white/12 shadow-2xl p-4 z-50 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-white">Update Episode Terbaru</span>
+                <span class="font-mono-code text-[10px] text-purple-300">LIVE</span>
+              </div>
+              <div id="notif-list" class="space-y-2 text-xs text-[#A6A0B8]">Memuat pembaruan…</div>
+            </div>
+
+            <button type="button" id="btn-top-profile" class="flex items-center gap-2 rounded-full bg-[#14111D] border border-white/12 hover:border-purple-400/60 p-1 sm:pr-3 text-xs text-white transition-colors"></button>
+          </div>
+        </div>
+      </header>
+
+      <!-- DYNAMIC ROUTE STAGE -->
+      <main id="app-content" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-7"></main>
+
+      <!-- 11. FOOTER -->
+      <footer class="border-t border-white/10 bg-[#0E0C15] mt-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs text-[#A6A0B8]">
+          <div class="space-y-2.5 lg:col-span-2">
+            <div class="flex items-center gap-2">
+              <span class="w-7 h-7 rounded-md bg-[#6D28D9] flex items-center justify-center font-mono-code text-[11px] font-bold text-white">7H</span>
+              <span class="text-sm font-extrabold tracking-[0.12em] text-white">7HEAVENLY</span>
+            </div>
+            <p class="text-[#EEEEEE] font-medium">Enter The World Beyond Imagination.</p>
+            <p class="max-w-md leading-relaxed text-[#726C85]">
+              Platform streaming Anime Jepang dan Donghua China dengan navigasi rapi, tampilan Purple-Black yang nyaman untuk marathon panjang, serta sinkronisasi katalog live.
+            </p>
+          </div>
+
+          <div class="space-y-2">
+            <div class="font-mono-code text-[11px] uppercase tracking-wider text-white">Navigasi</div>
+            <div class="flex flex-col gap-1.5 items-start">
+              <button type="button" data-route="home" class="hover:text-purple-300 transition-colors">Beranda</button>
+              <button type="button" data-route="anime" class="hover:text-purple-300 transition-colors">Anime Jepang</button>
+              <button type="button" data-route="donghua" class="hover:text-purple-300 transition-colors">Donghua China</button>
+              <button type="button" data-route="genre" class="hover:text-purple-300 transition-colors">Jelajah Genre</button>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="font-mono-code text-[11px] uppercase tracking-wider text-white">Komunitas &amp; Kontak</div>
+            <div class="flex flex-col gap-1.5 items-start">
+              <button type="button" data-route="profile" class="hover:text-purple-300 transition-colors">Profil &amp; Level Akun</button>
+              <button type="button" id="footer-install-btn" class="hover:text-purple-300 transition-colors">Install Aplikasi Chrome</button>
+              <span class="text-[#726C85]">Discord: 7Heavenly Community</span>
+              <span class="text-[#726C85]">Email: support@7heavenly.id</span>
+            </div>
+          </div>
+        </div>
+        <div class="border-t border-white/10 py-4 px-4 sm:px-6 text-center text-[11px] text-[#726C85]">
+          © 2026 7HEAVENLY. Enter The World Beyond Imagination.
+        </div>
+      </footer>
+    </div>
+  </div>
+
+
+  <!-- MOBILE 5-TAB BOTTOM NAVIGATION (Beranda · Mau Nonton · Favorit · Riwayat · Pengaturan) -->
+  <nav id="mobile-bottom-nav" class="lg:hidden grid grid-cols-5" aria-label="Navigasi bawah">
+    <button type="button" data-route="home" aria-current="page" class="mnav-btn">
+      <i data-lucide="home" class="w-5 h-5" aria-hidden="true"></i>
+      <span>Beranda</span>
+    </button>
+    <button type="button" data-route="donghua" class="mnav-btn">
+      <i data-lucide="play" class="w-5 h-5" aria-hidden="true"></i>
+      <span>Mau Nonton</span>
+    </button>
+    <button type="button" data-route="favorites" class="mnav-btn">
+      <i data-lucide="heart" class="w-5 h-5" aria-hidden="true"></i>
+      <span>Favorit</span>
+    </button>
+    <button type="button" data-route="history" class="mnav-btn">
+      <i data-lucide="history" class="w-5 h-5" aria-hidden="true"></i>
+      <span>Riwayat</span>
+    </button>
+    <button type="button" data-route="profile" class="mnav-btn">
+      <i data-lucide="settings" class="w-5 h-5" aria-hidden="true"></i>
+      <span>Pengaturan</span>
+    </button>
+  </nav>
+
+  <!-- AUTH MODAL (LOGIN / REGISTER) -->
+  <div id="auth-modal" class="modal-shell fixed inset-0 z-70 flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-card panel-box w-full max-w-md p-6 space-y-5 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="font-mono-code text-[10px] uppercase tracking-wider text-purple-300">7HEAVENLY ACCOUNT</div>
+          <h2 id="auth-modal-title" class="text-lg font-bold text-white mt-0.5">Masuk atau Daftar</h2>
+        </div>
+        <button type="button" id="btn-close-auth" aria-label="Tutup" class="w-8 h-8 rounded-md border border-white/10 flex items-center justify-center text-[#A6A0B8] hover:text-white">
+          <i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <!-- Login dengan Google -->
+      <button type="button" id="btn-google-login" class="w-full min-h-[42px] px-4 py-2 rounded-lg bg-white hover:bg-[#F3F4F6] text-[#111827] text-sm font-semibold flex items-center justify-center gap-2.5 transition-colors cursor-pointer">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.29v3.1A12 12 0 0 0 12 24z"/>
+          <path fill="#FBBC05" d="M5.29 14.29A7.22 7.22 0 0 1 4.91 12c0-.79.14-1.56.38-2.29v-3.1H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.39l4-3.1z"/>
+          <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.61l4 3.1C6.23 6.87 8.88 4.76 12 4.76z"/>
+        </svg>
+        <span>Lanjutkan dengan Google</span>
+      </button>
+
+      <!-- Info Setup Firebase (hanya tampil jika FIREBASE_CONFIG belum diisi) -->
+      <div id="firebase-setup-notice" class="hidden p-3.5 rounded-lg bg-[#0B0A0F] border border-purple-400/40 text-xs text-[#C9C3D8] leading-relaxed space-y-1.5">
+        <div class="font-semibold text-purple-300">Firebase belum dikonfigurasi</div>
+        <p>Tempel <code class="font-mono-code text-white">FIREBASE_CONFIG</code> dari Firebase Console di baris atas <code class="font-mono-code text-white">script.js</code> supaya tombol ini langsung membuka halaman login Google asli (<code class="font-mono-code text-white">accounts.google.com</code>).</p>
+      </div>
+
+      <div class="flex items-center gap-3 text-[11px] text-[#726C85]">
+        <span class="flex-1 h-px bg-white/10"></span>
+        <span>atau pakai email</span>
+        <span class="flex-1 h-px bg-white/10"></span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#0B0A0F] border border-white/10" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-auth-mode="login" class="filter-pill !border-0 text-center">Masuk</button>
+        <button type="button" role="tab" aria-selected="false" data-auth-mode="register" class="filter-pill !border-0 text-center">Daftar</button>
+      </div>
+
+      <form id="auth-form" class="space-y-3.5">
+        <div id="auth-username-wrap" class="hidden">
+          <label for="auth-username" class="block text-xs font-medium text-[#A6A0B8] mb-1">Username</label>
+          <input id="auth-username" type="text" placeholder="Nama tampilan kamu" class="w-full min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0B0A0F] border border-white/12 focus:border-purple-500 text-sm text-white placeholder:text-[#726C85]" />
+        </div>
+        <div>
+          <label for="auth-email" class="block text-xs font-medium text-[#A6A0B8] mb-1">Email</label>
+          <input id="auth-email" type="email" required placeholder="nama@email.com" class="w-full min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0B0A0F] border border-white/12 focus:border-purple-500 text-sm text-white placeholder:text-[#726C85]" />
+        </div>
+        <div>
+          <label for="auth-password" class="block text-xs font-medium text-[#A6A0B8] mb-1">Password</label>
+          <input id="auth-password" type="password" required minlength="4" placeholder="Minimal 4 karakter" class="w-full min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0B0A0F] border border-white/12 focus:border-purple-500 text-sm text-white placeholder:text-[#726C85]" />
+        </div>
+        <div id="auth-error" class="hidden text-xs text-rose-400"></div>
+        <button type="submit" id="auth-submit" class="btn-primary w-full">Masuk Sekarang</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- INSTALL PWA MODAL -->
+  <div id="install-modal" class="modal-shell fixed inset-0 z-70 flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
+    <div class="modal-card panel-box w-full max-w-md p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h2 id="install-modal-title" class="text-base font-bold text-white">Install 7HEAVENLY di Chrome</h2>
+        <button type="button" id="btn-close-install" aria-label="Tutup" class="w-8 h-8 rounded-md border border-white/10 flex items-center justify-center text-[#A6A0B8] hover:text-white">
+          <i data-lucide="x" class="w-4 h-4" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="p-3.5 rounded-lg bg-[#0B0A0F] border border-white/10 space-y-2 text-xs text-[#A6A0B8] leading-relaxed">
+        <div><strong class="text-white">Chrome Android:</strong> Tap <strong>(⋮)</strong> kanan atas → <strong>Tambahkan ke layar utama / Install app</strong>.</div>
+        <div><strong class="text-white">Chrome Desktop:</strong> Klik ikon <strong>Install</strong> di ujung kanan address bar.</div>
+        <div><strong class="text-white">Safari iPhone:</strong> Tap <strong>Share</strong> → <strong>Add to Home Screen</strong>.</div>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" id="btn-native-install" class="btn-primary flex-1 hidden">Install Sekarang</button>
+        <button type="button" id="btn-ok-install" class="btn-secondary flex-1">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" role="status" aria-live="polite" class="fixed bottom-5 right-5 z-80 px-4 py-2.5 rounded-lg bg-[#1B1728] border border-purple-400/50 text-xs font-medium text-white flex items-center gap-2 shadow-xl">
+    <i data-lucide="check" class="w-3.5 h-3.5 text-purple-300 shrink-0" aria-hidden="true"></i>
+    <span id="toast-msg">Berhasil.</span>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>

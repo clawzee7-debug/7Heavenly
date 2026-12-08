@@ -1,0 +1,25 @@
+7HEAVENLY — Cara Aktifkan Login Google Asli (Firebase, 2 Menit Gratis)
+======================================================================
+
+1. Buka https://console.firebase.google.com/ -> Create a project (gratis).
+2. Di menu kiri klik Build -> Authentication -> Get started:
+   - Aktifkan "Google" (pilih email support -> Save).
+   - Aktifkan "Email/Password" -> Save.
+   - Di tab Settings -> Authorized domains -> tambahkan domain hosting lu
+     (contoh: 7heavenly.vercel.app atau nama-github.github.io).
+3. Di menu kiri klik Build -> Firestore Database -> Create database (Test mode).
+4. Klik ikon Gear (Project Settings) -> Your apps -> ikon Web (</>) -> Register app.
+   Copy 6 baris firebaseConfig, lalu tempel ke bagian paling atas file script.js:
+
+   const FIREBASE_CONFIG = {
+     apiKey: "AIza...",
+     authDomain: "project-lu.firebaseapp.com",
+     projectId: "project-lu",
+     storageBucket: "project-lu.appspot.com",
+     messagingSenderId: "123456789",
+     appId: "1:123456789:web:abcdef",
+   };
+
+5. Upload semua file (index.html, style.css, script.js, manifest.json) ke
+   Vercel / Cloudflare Pages / GitHub Pages.
+   Selesai! Klik "Lanjutkan dengan Google" -> langsung pop-up/redirect ke akun Google asli!
