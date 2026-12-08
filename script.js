@@ -406,7 +406,7 @@
       .replace(/\[[^\]]*\]/g, '')
       .replace(/\([^)]*\)/g, '')
       .replace(/Season\s*\d+/i, '')
-      .replace(/S\d+/i, '')
+      .replace(/\bS\d+\b/i, '')
       .replace(/\s+/g, ' ')
       .trim();
     if (clean) out.push(clean);
@@ -444,7 +444,7 @@
     const list = titles.slice(0, 10);
     if (!list.length) return {};
     const fields = list.map((t, i) => {
-      const q = (getSearchVariants(t)[0] || t).replace(/["\]/g, '');
+      const q = (getSearchVariants(t)[0] || t).replace(/["\\]/g, '');
       return `m${i}: Media(search: "${q}", type: ANIME) { coverImage { extraLarge large } }`;
     });
     try {
@@ -588,7 +588,7 @@
   function extractIndoSynopsis(text) {
     const raw = String(text || '').trim();
     if (!raw) return 'Sinopsis belum tersedia.';
-    const idx = raw.search(/Indonesia/i);
+    const idx = raw.search(/\bIndonesia\b/i);
     return idx !== -1 && raw.length - idx > 40 ? raw.slice(idx + 9).replace(/^[:\s-]+/, '').trim() : raw;
   }
 
