@@ -30,10 +30,20 @@
     try {
       if (!window.firebase.apps.length) window.firebase.initializeApp(FIREBASE_CONFIG);
       fbAuth = window.firebase.auth();
-      fbDb = window.firebase.firestore();
+      fbAuth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
+      if (typeof window.firebase.firestore === 'function') {
+        fbDb = window.firebase.firestore();
+      }
     } catch (err) {
       console.warn('Firebase init error:', err);
     }
+  }
+
+  function withTimeout(promise, ms = 4000) {
+    return Promise.race([
+      promise,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)),
+    ]);
   }
 
   async function syncUserToCloud() {
@@ -41,48 +51,57 @@
     const uid = fbAuth.currentUser.uid;
     const prof = getSession();
     try {
-      await fbDb.collection('users').doc(uid).set({
-        profile: prof,
-        stats: getStats(),
-        favorites: getFavorites(),
-        history: getHistory(),
-        updatedAt: Date.now(),
-      }, { merge: true });
-    } catch (err) {
-      console.warn('Cloud sync skipped:', err.message);
-    }
+      await withTimeout(
+        fbDb.collection('users').doc(uid).set({
+          profile: prof,
+          stats: getStats(),
+          favorites: getFavorites(),
+          history: getHistory(),
+          updatedAt: Date.now(),
+        }, { merge: true }),
+        4000
+      );
+    } catch {}
+  }
+
+  function applyFirebaseUserImmediately(fbUser) {
+    const existing = getSession();
+    const keepCustom = existing && existing.uid === fbUser.uid;
+    const profile = {
+      uid: fbUser.uid,
+      username: (keepCustom && existing.username) || fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'User'),
+      email: fbUser.email || (keepCustom ? existing.email : ''),
+      avatar: (keepCustom && existing.avatar) || fbUser.photoURL || '',
+      banner: (keepCustom && existing.banner) || '',
+      bio: (keepCustom && existing.bio) || 'Penikmat Anime & Donghua di 7HEAVENLY.',
+      accent: (keepCustom && existing.accent) || '#7C3AED',
+      provider: fbUser.providerData?.[0]?.providerId === 'google.com' ? 'google' : 'email',
+    };
+    saveJSON(KEYS.session, profile);
+    return profile;
   }
 
   async function pullUserFromCloud(fbUser) {
-    const baseProfile = {
-      uid: fbUser.uid,
-      username: fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'User'),
-      email: fbUser.email || '',
-      avatar: fbUser.photoURL || '',
-      banner: '',
-      bio: 'Penikmat Anime & Donghua di 7HEAVENLY.',
-      accent: '#7C3AED',
-      provider: fbUser.providerData?.[0]?.providerId === 'google.com' ? 'google' : 'email',
-    };
+    // 1. Update session & UI immediately (never block login waiting for Firestore!)
+    const immediate = applyFirebaseUserImmediately(fbUser);
+    renderTopProfile();
 
-    if (fbDb) {
-      try {
-        const snap = await fbDb.collection('users').doc(fbUser.uid).get();
-        if (snap.exists) {
-          const d = snap.data() || {};
-          if (d.profile) saveJSON(KEYS.session, { ...baseProfile, ...d.profile, uid: fbUser.uid });
-          else saveJSON(KEYS.session, baseProfile);
-          if (d.stats) saveJSON(KEYS.stats, d.stats);
-          if (Array.isArray(d.favorites)) saveJSON(KEYS.favorites, d.favorites);
-          if (Array.isArray(d.history)) saveJSON(KEYS.history, d.history);
-          return;
-        }
-      } catch (err) {
-        console.warn('Cloud pull skipped:', err.message);
+    // 2. Background Firestore sync with 4s timeout (safe even if Firestore isn't enabled yet)
+    if (!fbDb) return immediate;
+    try {
+      const snap = await withTimeout(fbDb.collection('users').doc(fbUser.uid).get(), 4000);
+      if (snap && snap.exists) {
+        const d = snap.data() || {};
+        if (d.profile) saveJSON(KEYS.session, { ...immediate, ...d.profile, uid: fbUser.uid });
+        if (d.stats) saveJSON(KEYS.stats, d.stats);
+        if (Array.isArray(d.favorites)) saveJSON(KEYS.favorites, d.favorites);
+        if (Array.isArray(d.history)) saveJSON(KEYS.history, d.history);
+        renderTopProfile();
+      } else {
+        syncUserToCloud();
       }
-    }
-    saveJSON(KEYS.session, baseProfile);
-    syncUserToCloud();
+    } catch {}
+    return getSession();
   }
 
   // ==================== 1. CONFIGURABLE API INTEGRATION LAYER ====================
@@ -2042,10 +2061,11 @@
     try {
       const res = await fbAuth.signInWithPopup(provider);
       if (res && res.user) {
-        await pullUserFromCloud(res.user);
+        const prof = applyFirebaseUserImmediately(res.user);
         closeAuthModal();
         renderTopProfile();
-        showToast(`Masuk dengan Google sebagai ${res.user.displayName || res.user.email}!`);
+        showToast(`Masuk dengan Google sebagai ${prof.username}!`);
+        pullUserFromCloud(res.user);
         navigate(state.route);
       }
     } catch (err) {
@@ -2087,13 +2107,33 @@
     }
   });
 
-  // Listen to Firebase Auth state changes (handles redirect return & persistent sessions)
+  // Handle mobile redirect result + persistent Firebase Auth state
   if (fbAuth) {
-    fbAuth.onAuthStateChanged(async (fbUser) => {
+    fbAuth.getRedirectResult()
+      .then((res) => {
+        if (res && res.user) {
+          const prof = applyFirebaseUserImmediately(res.user);
+          closeAuthModal();
+          renderTopProfile();
+          showToast(`Masuk dengan Google sebagai ${prof.username}!`);
+          pullUserFromCloud(res.user);
+          navigate(state.route);
+        }
+      })
+      .catch((err) => {
+        if (err && err.code && err.code !== 'auth/popup-closed-by-user') {
+          showToast(`Login Google: ${err.message || err.code}`);
+        }
+      });
+
+    fbAuth.onAuthStateChanged((fbUser) => {
       if (fbUser) {
-        await pullUserFromCloud(fbUser);
+        applyFirebaseUserImmediately(fbUser);
+        closeAuthModal();
         renderTopProfile();
-        if (['profile', 'favorites', 'history'].includes(state.route)) navigate(state.route);
+        pullUserFromCloud(fbUser).then(() => {
+          if (['profile', 'favorites', 'history'].includes(state.route)) navigate(state.route);
+        });
       }
     });
   }

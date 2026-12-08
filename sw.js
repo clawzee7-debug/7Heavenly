@@ -1,4 +1,4 @@
-const CACHE_NAME = '7heavenly-shell-v1';
+const CACHE_NAME = '7heavenly-shell-v2';
 const SHELL_ASSETS = ['./', './index.html', './style.css', './script.js', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -18,6 +18,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/__/auth')) return;
   event.respondWith(
     fetch(event.request).catch(() => caches.match(event.request))
   );
