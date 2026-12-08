@@ -1261,6 +1261,7 @@
             <div class="flex gap-1.5" role="tablist">
               <button type="button" role="tab" aria-selected="${genreId === 0 && tab === 'trending'}" data-ftab="trending" class="filter-pill">Populer</button>
               <button type="button" role="tab" aria-selected="${genreId === 0 && tab === 'latest'}" data-ftab="latest" class="filter-pill">Terbaru</button>
+              <button type="button" role="tab" aria-selected="${genreId === 0 && tab === 'indo'}" data-ftab="indo" class="filter-pill">Indonesia</button>
             </div>
             <form id="film-live-search" class="flex gap-2">
               <input id="film-live-inp" type="search" placeholder="Cari judul film…" class="w-40 sm:w-52 min-h-[36px] px-3 py-1 rounded-lg bg-[#14111D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
@@ -1324,13 +1325,35 @@
     });
 
     try {
-      const ep = genreId > 0
-        ? MOVIE_API_CONFIG.endpoints.byGenre(genreId, 'movie', page)
-        : tab === 'latest'
-          ? MOVIE_API_CONFIG.endpoints.movies(page)
-          : MOVIE_API_CONFIG.endpoints.popularMovies(page);
-      const data = await movieGet(ep);
-      const list = Array.isArray(data.results) ? data.results : [];
+      let list = [];
+      if (genreId === 0 && tab === 'indo') {
+        const indoQueries = page === 1
+          ? ['Merah Putih', 'Kadet 1947', 'Jenderal Soedirman', 'Agak Laen', 'Pengabdi Setan', 'KKN di Desa Penari', 'Foxtrot Six', 'The Raid']
+          : page === 2
+            ? ['Laskar Pelangi', 'Habibie Ainun', 'Gundala', 'Sri Asih', 'Dilan 1990', 'Mencuri Raden Saleh', '13 Bom di Jakarta', 'Sewu Dino']
+            : ['Perburuan', 'Battle of Surabaya', 'Warkop DKI Reborn', 'Cek Toko Sebelah', 'Ngeri-Ngeri Sedap', 'Miracle in Cell No. 7', 'Qodrat', 'Waktu Maghrib'];
+        const batches = await Promise.allSettled(
+          indoQueries.map((q) => movieGet(MOVIE_API_CONFIG.endpoints.search(q, 'movie', 1)))
+        );
+        const seen = new Set();
+        batches.forEach((b) => {
+          if (b.status !== 'fulfilled' || !Array.isArray(b.value?.results)) return;
+          const exactId = b.value.results.find((m) => m.language === 'id' && !seen.has(m.id))
+            || b.value.results.find((m) => !seen.has(m.id));
+          if (exactId) {
+            seen.add(exactId.id);
+            list.push(exactId);
+          }
+        });
+      } else {
+        const ep = genreId > 0
+          ? MOVIE_API_CONFIG.endpoints.byGenre(genreId, 'movie', page)
+          : tab === 'latest'
+            ? MOVIE_API_CONFIG.endpoints.movies(page)
+            : MOVIE_API_CONFIG.endpoints.popularMovies(page);
+        const data = await movieGet(ep);
+        list = Array.isArray(data.results) ? data.results : [];
+      }
       if (!list.length) { grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Tidak ada film di halaman ini.</div>`; return; }
       grid.innerHTML = list.map((m) => renderPosterCard({
         kind: 'movie',
@@ -2034,7 +2057,7 @@
           }
           return;
         }
-        stage.innerHTML = `<iframe id="watch-iframe" src="${esc(appendStartTime(srv.url, w.resumeSec))}" title="${esc(seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="no-referrer"></iframe>`;
+        stage.innerHTML = `<iframe id="watch-iframe" src="${esc(appendStartTime(srv.url, w.resumeSec))}" title="${esc(seriesTitle)}" class="w-full h-full border-0" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="no-referrer"></iframe>`;
       }
 
       mountWatchStage(curSrv);
