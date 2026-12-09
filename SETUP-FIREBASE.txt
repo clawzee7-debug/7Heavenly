@@ -23,3 +23,15 @@
 5. Upload semua file (index.html, style.css, script.js, manifest.json) ke
    Vercel / Cloudflare Pages / GitHub Pages.
    Selesai! Klik "Lanjutkan dengan Google" -> langsung pop-up/redirect ke akun Google asli!
+
+
+RANKING MINGGUAN — VERSI UJI COBA
+Gunakan proyek staging. Skor ada di xpWeeks/{seninWIB}/scores/{uid};
+catatan penyelesaian ada di xpCompletions/{uid}/episodes/{episodeId}.
+Aturan Firestore harus mengizinkan pembacaan koleksi skor untuk pengguna
+yang ingin melihat ranking, dan akses baca/tulis catatan penyelesaian
+serta tulis skor hanya untuk pemilik UID. Jangan membuka akses ke users
+atau memakai Test mode untuk deployment publik.
+Versi ini mempercayai sinyal selesai dan jam dari browser. Aturan akses
+saja tidak memverifikasi penayangan; sebelum kompetisi publik, pindahkan
+validasi penyelesaian, penentuan pekan, dan pencatatan skor ke backend.

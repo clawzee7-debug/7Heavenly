@@ -341,6 +341,7 @@
     const existing = getSession();
     const keepCustom = existing && existing.uid === fbUser.uid;
     const profile = {
+      ...(keepCustom ? existing : {}),
       uid: fbUser.uid,
       username: (keepCustom && existing.username) || fbUser.displayName || (fbUser.email ? fbUser.email.split('@')[0] : 'User'),
       email: fbUser.email || (keepCustom ? existing.email : ''),
@@ -360,6 +361,7 @@
     if (!fbDb) return immediate;
     try {
       const snap = await withTimeout(fbDb.collection('users').doc(fbUser.uid).get(), 4000);
+      if (fbAuth?.currentUser?.uid !== fbUser.uid || getSession()?.uid !== fbUser.uid) return getSession();
       if (snap && snap.exists) {
         const d = snap.data() || {};
         if (d.profile) saveJSON(KEYS.session, { ...immediate, ...d.profile, uid: fbUser.uid });
@@ -585,7 +587,13 @@
     try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
   }
 
-  function getSession() { return loadJSON(KEYS.session, null); }
+  function getSession() {
+    const session = loadJSON(KEYS.session, null);
+    if (!session || !Object.prototype.hasOwnProperty.call(session, 'pass')) return session;
+    const { pass, ...profile } = session;
+    saveJSON(KEYS.session, profile);
+    return profile;
+  }
 
   function updateUserProfile(patch) {
     const cur = getSession();
@@ -645,8 +653,17 @@
     { id: 'cyan', name: 'Cyan Electric', cls: 'uname-glow-cyan' },
   ];
 
-  function getFrameClass() {
-    return '';
+  const WARDROBE = {
+    avatarFrame: { none: 'Tanpa bingkai', eclipse: 'Halo Gerhana', jade: 'Lingkar Giok', astral: 'Mahkota Astral', ember: 'Bara Senja' },
+    profileTitle: { none: 'Tanpa gelar', wanderer: 'Pengembara Langit Ketujuh', curator: 'Kurator Tengah Malam', stargazer: 'Penjaga Rasi', nightowl: 'Penonton Tengah Malam' },
+    bannerStyle: { original: 'Bawaan / galeri', sect: 'Puncak Sekte', tokyo: 'Neo Tokyo', astral: 'Observatorium Astral', ember: 'Langit Senja' },
+  };
+  function wardrobeChoice(key, value) {
+    return Object.hasOwn(WARDROBE[key], value) ? value : Object.keys(WARDROBE[key])[0];
+  }
+  function getFrameClass(id) {
+    const frame = wardrobeChoice('avatarFrame', id);
+    return frame === 'none' ? '' : `wardrobe-frame wardrobe-frame--${frame}`;
   }
 
   function getNameStyleClass(styleId) {
@@ -848,7 +865,7 @@
       version: '5.0',
       exportedAt: new Date().toISOString(),
       data: {
-        session: loadJSON(KEYS.session, null),
+        session: getSession(),
         stats: loadJSON(KEYS.stats, null),
         favorites: loadJSON(KEYS.favorites, []),
         history: loadJSON(KEYS.history, []),
@@ -873,11 +890,18 @@
 
   function importAccountBackupFile(file, onDone) {
     const reader = new FileReader();
+    reader.onerror = () => showToast('Gagal membaca file backup.');
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result || '{}'));
         const d = parsed && parsed.data ? parsed.data : parsed;
-        if (!d || typeof d !== 'object') throw new Error('Format JSON tidak valid.');
+        if (!d || typeof d !== 'object' || Array.isArray(d) || !Object.keys(d).some((key) =>
+          ['session', 'stats', 'favorites', 'history', 'playlists', 'queue', 'watchedEps', 'streak', 'theme'].includes(key)
+        )) throw new Error('Format JSON tidak valid.');
+        if (d.stats != null && (typeof d.stats !== 'object' || Array.isArray(d.stats) ||
+          !Number.isFinite(d.stats.xp) || !Number.isFinite(d.stats.epsWatched) || !Array.isArray(d.stats.watchedKeys))) {
+          throw new Error('Statistik backup tidak valid.');
+        }
         if (d.stats) saveJSON(KEYS.stats, d.stats);
         if (Array.isArray(d.favorites)) saveJSON(KEYS.favorites, d.favorites);
         if (Array.isArray(d.history)) saveJSON(KEYS.history, d.history);
@@ -2312,128 +2336,72 @@
     }
   }
 
-  let cachedTopMembers = loadJSON('7h_v3_top_exp_cache', []);
-
-  function renderHomeTopExpCard(cloudList = null) {
+  const WEEK_MS = 7 * 86400000;
+  const EPISODE_XP = 25;
+  function xpWeek(at = Date.now()) {
+    const date = new Date(at + 7 * 3600000);
+    date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+    return date.toISOString().slice(0, 10);
+  }
+  function weeklyScores(week) {
+    return fbDb.collection('xpWeeks').doc(week).collection('scores');
+  }
+  async function recordWeeklyEpisode(key, user) {
+    if (!fbDb || !user?.uid || fbAuth?.currentUser?.uid !== user.uid) return;
+    const score = weeklyScores(xpWeek()).doc(user.uid);
+    const encodedKey = Array.from(new TextEncoder().encode(key), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    if (encodedKey.length > 1400) throw new Error('ID episode terlalu panjang');
+    const completion = fbDb.collection('xpCompletions').doc(user.uid).collection('episodes').doc(encodedKey);
+    await fbDb.runTransaction(async (tx) => {
+      if ((await tx.get(completion)).exists) return;
+      const previous = await tx.get(score);
+      tx.set(completion, { week: score.parent.parent.id });
+      tx.set(score, { username: user.username.slice(0, 80), frame: wardrobeChoice('avatarFrame', user.avatarFrame), xp: (previous.data()?.xp || 0) + EPISODE_XP });
+    });
+  }
+  async function weeklyReward(uid, week = xpWeek()) {
+    if (!fbDb || !uid) return false;
+    const previous = await withTimeout(weeklyScores(xpWeek(Date.parse(week + 'T00:00:00Z') - WEEK_MS)).orderBy('xp', 'desc').limit(1).get(), 3500);
+    return previous?.docs[0]?.id === uid;
+  }
+  async function paintWeeklyRanking(box, limit, full) {
+    const uid = getSession()?.uid;
+    const week = xpWeek();
+    box.innerHTML = '<p role="status">Memuat ranking mingguan…</p>';
+    if (!fbDb) { box.textContent = 'Ranking komunitas perlu Firebase yang aktif.'; return; }
+    try {
+      const scores = weeklyScores(week);
+      const [top, self, won] = await withTimeout(Promise.all([
+        scores.orderBy('xp', 'desc').limit(limit).get(),
+        uid ? scores.doc(uid).get() : null,
+        full ? weeklyReward(uid, week) : false,
+      ]), 5000);
+      const xp = self?.data()?.xp || 0;
+      const ownIndex = top.docs.findIndex((doc) => doc.id === uid);
+      let position = ownIndex + 1;
+      if (xp && !position) {
+        const field = firebase.firestore.FieldPath.documentId();
+        const higher = await withTimeout(scores.orderBy('xp', 'desc').orderBy(field, 'desc').endBefore(xp, uid).get(), 5000);
+        position = higher.size + 1;
+      }
+      if (!box.isConnected || getSession()?.uid !== uid) return;
+      box.innerHTML = `<ol class="divide-y divide-white/10">${top.docs.map((doc, i) => {
+        const row = doc.data();
+        return `<li class="flex items-center gap-3 py-2 ${i === 0 ? 'text-amber-200' : ''}"><span class="font-mono-code">#${i + 1}</span><span class="${getFrameClass(row.frame)}"><span class="av-frame-inner rounded-full bg-purple-950 w-8 h-8 flex items-center justify-center" aria-hidden="true">${esc(String(row.username || '?').slice(0, 2).toUpperCase())}</span></span><span class="flex-1 min-w-0 break-words">${esc(row.username || 'Penonton')}</span><strong class="shrink-0">${Number(row.xp)} XP</strong></li>`;
+      }).join('')}</ol>${top.empty ? '<p>Belum ada skor minggu ini.</p>' : ''}
+      <p class="text-sm mt-3">${uid ? (position ? `Posisi lo: #${position} · ${xp} XP` : 'Lo belum punya skor minggu ini.') : 'Masuk buat ikut ranking.'}</p>
+      ${won ? '<button type="button" class="btn-primary mt-3" data-weekly-profile>Pakai gelar di Lemari Profil</button>' : ''}`;
+      box.querySelector('[data-weekly-profile]')?.addEventListener('click', () => navigate('profile'));
+    } catch {
+      if (box.isConnected) box.textContent = 'Ranking belum bisa dimuat. Coba lagi nanti.';
+    }
+  }
+  function renderHomeTopExpCard() {
     const box = document.getElementById('home-top-exp-card');
     if (!box) return;
-    const st = getStats();
-    const user = getSession();
-    const curName = user?.username || 'Kamu';
-    const curXp = Number(st.xp) || 0;
-
-    const fallbackMembers = [
-      { username: 'HeavenlyLord', xp: 720, avatar: '', frame: 'flame', nameStyle: 'gold' },
-      { username: 'DaoSeeker', xp: 640, avatar: '', frame: 'vortex', nameStyle: 'aurora' },
-      { username: 'Kultivator', xp: 510, avatar: '', frame: 'neon', nameStyle: 'cyan' },
-    ];
-
-    const sourceList = Array.isArray(cloudList) && cloudList.length
-      ? cloudList
-      : (Array.isArray(cachedTopMembers) && cachedTopMembers.length ? cachedTopMembers : fallbackMembers);
-
-    const mergedMap = new Map();
-    [...fallbackMembers, ...sourceList].forEach((m) => {
-      if (!m || !m.username) return;
-      const k = m.username.toLowerCase();
-      const prev = mergedMap.get(k);
-      if (!prev || Number(m.xp || 0) >= Number(prev.xp || 0)) mergedMap.set(k, m);
-    });
-    if (curXp > 0 || user) {
-      const k = curName.toLowerCase();
-      const prev = mergedMap.get(k);
-      mergedMap.set(k, {
-        username: curName,
-        xp: Math.max(prev ? Number(prev.xp || 0) : 0, curXp),
-        avatar: user?.avatar || prev?.avatar || '',
-        frame: user?.avatarFrame || prev?.frame || 'vortex',
-        nameStyle: user?.nameStyle || prev?.nameStyle || 'aurora',
-      });
-    }
-
-    const list = [...mergedMap.values()].sort((a, b) => (Number(b.xp) || 0) - (Number(a.xp) || 0));
-    const first = list[0] || fallbackMembers[0];
-    const second = list[1] || fallbackMembers[1];
-    const third = list[2] || fallbackMembers[2];
-
-    const fmtXp = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}rb` : `${v}`);
-    const renderAv = (m, cls, badge, badgeCls) => {
-      const fCls = getFrameClass(m.frame || 'vortex', false);
-      return `
-      <div class="relative shrink-0">
-        <div class="${fCls}">
-          <div class="av-frame-inner ${cls} rounded-full bg-[#1B1728] flex items-center justify-center font-mono-code text-xs font-bold text-white">
-            ${m.avatar ? `<img src="${esc(m.avatar)}" alt="" class="w-full h-full object-cover" />` : esc((m.username || '7H').slice(0, 2).toUpperCase())}
-          </div>
-        </div>
-        <span class="px-1.5 py-0.2 rounded-full font-mono-code text-[9px] font-bold text-white ${badgeCls} absolute -bottom-1.5 left-1/2 -translate-x-1/2 z-10">${badge}</span>
-      </div>
-    `;
-    };
-
-    box.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <span class="text-sm font-bold text-white">Top EXP</span>
-          <span class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/35 font-mono-code text-[10px] text-[#E5C07B]">🔥 Streak ${getDailyStreak().count} Hari</span>
-        </div>
-        <span class="px-2.5 py-0.5 rounded-full bg-white text-[#0B0A0F] font-mono-code text-[11px] font-bold">LIVE EXP</span>
-      </div>
-
-      <div class="flex items-end justify-center gap-6 sm:gap-10 pt-2 pb-1">
-        <div class="flex flex-col items-center gap-2">
-          ${renderAv(second, 'w-12 h-12 border-2 border-[#A6A0B8]', '#2', 'bg-[#64748B]')}
-          <span class="text-[11px] font-semibold max-w-[80px] truncate ${getNameStyleClass(second.nameStyle)}">${esc(second.username)}</span>
-        </div>
-        <div class="flex flex-col items-center gap-2 -mt-2">
-          ${renderAv(first, 'w-16 h-16 border-2 border-amber-400', '#1', 'bg-amber-500')}
-          <span class="text-xs font-bold max-w-[90px] truncate ${getNameStyleClass(first.nameStyle)}">${esc(first.username)}</span>
-        </div>
-        <div class="flex flex-col items-center gap-2">
-          ${renderAv(third, 'w-12 h-12 border-2 border-amber-700/80', '#3', 'bg-amber-700')}
-          <span class="text-[11px] font-semibold max-w-[80px] truncate ${getNameStyleClass(third.nameStyle)}">${esc(third.username)}</span>
-        </div>
-      </div>
-
-      <div class="pt-1 border-t border-white/10 flex items-center justify-between gap-3 text-xs">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <span class="font-mono-code font-bold text-amber-400 shrink-0">#1</span>
-          ${renderAv(first, 'w-8 h-8 border border-amber-400/70', '★', 'hidden')}
-          <span class="font-semibold text-white truncate">${esc(first.username)}</span>
-        </div>
-        <div class="flex items-center gap-3 shrink-0">
-          <span class="font-mono-code font-bold text-purple-300">⚡ ${fmtXp(first.xp)}</span>
-          <button type="button" data-go="leaderboard" class="text-[11px] text-[#A6A0B8] hover:text-white">All →</button>
-        </div>
-      </div>
-    `;
-    box.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => navigate(b.dataset.go)));
-
-    if (!cloudList && fbDb) {
-      withTimeout(fbDb.collection('users').orderBy('stats.xp', 'desc').limit(5).get(), 3500)
-        .then((snap) => {
-          if (!snap || snap.empty || state.route !== 'home') return;
-          const live = [];
-          snap.forEach((doc) => {
-            const d = doc.data() || {};
-            if (d.profile?.username) {
-              live.push({
-                username: d.profile.username,
-                xp: Number(d.stats?.xp) || 0,
-                avatar: d.profile.avatar || '',
-                frame: d.profile.avatarFrame || 'vortex',
-                nameStyle: d.profile.nameStyle || 'default',
-              });
-            }
-          });
-          if (live.length) {
-            cachedTopMembers = live;
-            saveJSON('7h_v3_top_exp_cache', live);
-            renderHomeTopExpCard(live);
-          }
-        })
-        .catch(() => {});
-    }
+    box.innerHTML = '<h3 class="font-bold">Top 3 Minggu Ini</h3><div></div><button type="button" class="btn-secondary">Lihat Ranking</button>';
+    box.querySelector('button').onclick = () => navigate('leaderboard');
+    paintWeeklyRanking(box.querySelector('div'), 3, false);
   }
 
   function renderHomeContinueWatching() {
@@ -2519,6 +2487,7 @@
       <div class="hero-overlay absolute inset-0"></div>
 
       <div class="slide-in relative z-10 w-full p-5 sm:p-8 flex flex-col justify-end gap-3">
+        <span class="hero-kicker">Sorotan pilihan</span>
         <div class="flex items-center gap-2 hero-stagger-1">
           <span class="px-2.5 py-0.5 rounded-full bg-[#7C3AED] text-[11px] font-semibold text-white">Donghua</span>
           <span class="px-2.5 py-0.5 rounded-full bg-black/60 border border-white/15 text-[11px] font-medium text-[#EEEEEE]">Ongoing</span>
@@ -2548,7 +2517,7 @@
           </div>
 
           <div class="flex items-center gap-1.5">
-            ${state.heroSlides.map((_, i) => `<button type="button" data-hdot="${i}" aria-label="Slide ${i + 1}" class="h-1.5 rounded-full transition-all ${i === state.heroIdx ? 'w-5 bg-[#8B5CF6]' : 'w-1.5 bg-white/35'}"></button>`).join('')}
+            ${state.heroSlides.map((_, i) => `<button type="button" data-hdot="${i}" ${i === state.heroIdx ? 'aria-current="true"' : ''} aria-label="Slide ${i + 1}" class="h-1.5 rounded-full transition-all ${i === state.heroIdx ? 'w-5 bg-[#8B5CF6]' : 'w-1.5 bg-white/35'}"></button>`).join('')}
           </div>
         </div>
       </div>
@@ -2570,14 +2539,14 @@
     };
   }
 
-  async function loadLiveHomeData() {
+  async function loadLiveHomeData(force = false) {
     const dhGrid = document.getElementById('home-donghua-grid');
     const epBox = document.getElementById('home-latest-eps');
     const heroBox = document.getElementById('hero-banner');
     const notifBox = document.getElementById('notif-list');
 
     try {
-      const data = await apiGet(API_CONFIG.endpoints.donghuaLatest(1), { swr: true });
+      const data = await apiGet(API_CONFIG.endpoints.donghuaLatest(1), { swr: true, force });
       const list = Array.isArray(data.results) ? data.results : [];
       state.latestDonghua = list;
 
@@ -2690,7 +2659,7 @@
           </div>
         `;
         icons();
-        document.getElementById('hero-retry').addEventListener('click', () => { apiCache.delete(API_CONFIG.endpoints.donghuaLatest(1)); loadLiveHomeData(); });
+        document.getElementById('hero-retry').addEventListener('click', () => loadLiveHomeData(true));
         document.getElementById('hero-to-genre').addEventListener('click', () => navigate('genre'));
       }
       if (dhGrid) {
@@ -3417,85 +3386,16 @@
   }
 
 
-  async function renderLeaderboardPage() {
+  function renderLeaderboardPage() {
     const root = document.getElementById('app-content');
-    const st = getStats();
-    const user = getSession();
-    const curName = user?.username || 'Kamu (Lokal)';
-    const curXp = Number(st.xp) || 0;
-    const curEps = Number(st.epsWatched) || 0;
-
-    const baseMembers = [
-      { username: 'HeavenlyLord', xp: 1850, eps: 74, badge: 'Founder' },
-      { username: 'DaoSeeker_ID', xp: 1420, eps: 56, badge: 'Marathoner' },
-      { username: 'Kultivator99', xp: 1180, eps: 47, badge: 'Donghua Fan' },
-      { username: 'CinephileIndo', xp: 940, eps: 37, badge: 'Movie Buff' },
-      { username: 'NightWatcher', xp: 760, eps: 30, badge: 'Midnight' },
-      { username: 'BladeRunner7H', xp: 590, eps: 23, badge: 'Active' },
-      { username: 'SubIndoHunter', xp: 430, eps: 17, badge: 'Collector' },
-      { username: 'SakuraStream', xp: 290, eps: 11, badge: 'Rising' },
-    ];
-
-    let cloudMembers = [];
-    if (fbDb) {
-      try {
-        const snap = await withTimeout(fbDb.collection('users').orderBy('stats.xp', 'desc').limit(10).get(), 3500);
-        if (snap && !snap.empty) {
-          snap.forEach((doc) => {
-            const d = doc.data() || {};
-            const uname = d.profile?.username;
-            const uxp = Number(d.stats?.xp) || 0;
-            const ueps = Number(d.stats?.epsWatched) || 0;
-            if (uname) cloudMembers.push({ username: uname, xp: uxp, eps: ueps, badge: 'Cloud Member' });
-          });
-        }
-      } catch {}
-    }
-
-    const merged = [...cloudMembers, ...baseMembers];
-    const selfIdx = merged.findIndex((m) => m.username.toLowerCase() === curName.toLowerCase());
-    if (selfIdx >= 0) {
-      merged[selfIdx] = { ...merged[selfIdx], xp: Math.max(merged[selfIdx].xp, curXp), eps: Math.max(merged[selfIdx].eps, curEps), badge: 'Kamu' };
-    } else {
-      merged.push({ username: curName, xp: curXp, eps: curEps, badge: 'Kamu' });
-    }
-    merged.sort((a, b) => b.xp - a.xp);
-    const top10 = merged.slice(0, 10);
-
-    root.innerHTML = `
-      <div class="max-w-3xl mx-auto space-y-6">
-        <div class="flex items-center justify-between gap-3">
-          <div>
-            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Peringkat Komunitas</div>
-            <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Top Member 7HEAVENLY</h1>
-          </div>
-          <span class="px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 font-mono-code text-xs text-[#E5C07B]">XP Kamu: ${curXp}</span>
-        </div>
-
-        <div class="panel-box divide-y divide-white/10">
-          ${top10.map((m, i) => {
-            const rk = getRank(m.xp);
-            const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
-            const isMe = m.badge === 'Kamu';
-            return `
-              <div class="p-3.5 sm:p-4 flex items-center justify-between gap-3 ${isMe ? 'bg-[#6D28D9]/15' : ''}">
-                <div class="flex items-center gap-3 min-w-0">
-                  <span class="w-7 text-center font-mono-code text-sm font-bold ${i < 3 ? 'text-base' : 'text-[#A6A0B8]'} shrink-0">${medal}</span>
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-2 flex-wrap">
-                      <span class="text-sm font-bold text-white truncate">${esc(m.username)}</span>
-                      <span class="px-1.5 py-0.5 rounded bg-white/10 font-mono-code text-[10px] text-purple-200">${esc(m.badge)}</span>
-                    </div>
-                    <div class="text-[11px] text-[#A6A0B8] font-mono-code mt-0.5">Lv.${rk.level} · ${esc(rk.tier)} · ${m.eps} Ep</div>
-                  </div>
-                </div>
-                <div class="font-mono-code text-xs sm:text-sm font-bold text-[#E5C07B] shrink-0">${m.xp} XP</div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    `;
+    root.innerHTML = `<div class="max-w-3xl mx-auto space-y-5">
+      <p class="hero-kicker">Peringkat komunitas</p><h1 class="text-3xl font-bold">Top 10 Minggu Ini</h1>
+      <div class="panel-box p-4" id="weekly-ranking"></div>
+      <section class="panel-box p-4 space-y-2"><h2 class="font-bold">Aturan XP & Hadiah</h2>
+      <p>+25 XP saat episode pertama kali selesai di pemutar yang mendukung deteksi. Klik Play, putar ulang, voting, dan server embed yang tidak melaporkan penyelesaian tidak menambah skor ranking.</p>
+      <p>Skor mingguan mulai lagi setiap Senin pukul 00.00 WIB. XP total buat level profil nggak direset.</p>
+      <p>Juara pekan lalu bisa memakai gelar <strong>Bintang Pekan Ini</strong> lewat Lemari Profil sampai Senin berikutnya. Nggak ada bonus XP. Kalau seri, urutan ID akun Firestore dari terbesar ke terkecil jadi pemutus.</p></section></div>`;
+    paintWeeklyRanking(root.querySelector('#weekly-ranking'), 10, true);
   }
 
   // ==================== 8. UNIFIED SEARCH ====================
@@ -4171,8 +4071,7 @@
           triggerAutoNextCountdown();
         }
       }, 1000);
-      awardXP(25, epKey);
-      markEpisodeWatched(w.kind, w.seriesKey, w.epParam || epNumStr);
+
 
       const curSrv = servers[w.serverIdx] || null;
       if (w.resumeSec >= 3) showToast(`Lanjut ${epNumStr} dari ${formatDuration(w.resumeSec)}`);
@@ -4343,6 +4242,11 @@
             video.addEventListener('loadedmetadata', () => { video.currentTime = w.resumeSec; }, { once: true });
           }
           video.addEventListener('ended', () => {
+            if (!video.isConnected || state.watch !== w) return;
+            awardXP(EPISODE_XP, epKey);
+            markEpisodeWatched(w.kind, w.seriesKey, w.epParam || epNumStr);
+            recordWeeklyEpisode(epKey, curUser).catch(() => showToast('XP ranking gagal disimpan.'));
+
             if (state.autoNext) triggerAutoNextCountdown();
           });
           video.addEventListener('timeupdate', () => {
@@ -5001,6 +4905,11 @@
     const rk = getRank(st.xp);
     const accent = user.accent || '#7C3AED';
     const bio = user.bio || 'Penikmat Anime, Donghua & Film di 7HEAVENLY.';
+    const wardrobeFields = { avatarFrame: 'Bingkai avatar', profileTitle: 'Gelar', bannerStyle: 'Banner' };
+    const rewardWeek = xpWeek();
+    let canWearWeeklyTitle = false;
+    const titleLabel = (id) => id === 'weekly-star' ? 'Bintang Pekan Ini' : WARDROBE.profileTitle[id];
+    const savedWardrobe = Object.fromEntries(Object.keys(wardrobeFields).map((key) => [key, wardrobeChoice(key, user[key])]));
     const ACCENTS = [
       { name: 'Royal Purple', hex: '#7C3AED' },
       { name: 'Amethyst', hex: '#A855F7' },
@@ -5013,8 +4922,8 @@
     root.innerHTML = `
       <div class="space-y-6 max-w-4xl">
         <section class="panel-box overflow-hidden">
-          <div class="relative h-36 sm:h-48 w-full overflow-hidden" style="background: ${user.banner ? '#0B0A0F' : `linear-gradient(135deg, ${accent}55 0%, #14111D 60%, #0B0A0F 100%)`}">
-            ${user.banner ? `<img src="${esc(user.banner)}" alt="Banner profil" class="w-full h-full object-cover" />` : ''}
+          <div id="wardrobe-banner" data-banner="${savedWardrobe.bannerStyle}" class="relative h-36 sm:h-48 w-full overflow-hidden" style="background: ${user.banner ? '#0B0A0F' : `linear-gradient(135deg, ${accent}55 0%, #14111D 60%, #0B0A0F 100%)`}">
+            ${user.banner ? `<img src="${esc(user.banner)}" alt="" class="wardrobe-gallery w-full h-full object-cover" />` : ''}
             <div class="absolute inset-0 bg-gradient-to-t from-[#14111D] via-transparent to-black/25"></div>
             <label for="inp-banner-file" class="absolute top-3 right-3 btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs bg-black/70 backdrop-blur-sm cursor-pointer z-10">
               <i data-lucide="image" class="w-3.5 h-3.5 text-purple-300" aria-hidden="true"></i>
@@ -5027,7 +4936,7 @@
             <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-10 sm:-mt-12 relative z-10">
               <div class="flex items-end gap-4">
                 <div class="relative group shrink-0">
-                  <div class="${getFrameClass(user.avatarFrame || 'vortex', true)}">
+                  <div id="wardrobe-avatar" class="${getFrameClass(savedWardrobe.avatarFrame)}">
                     <div class="av-frame-inner w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border-2 border-[#14111D] shadow-xl flex items-center justify-center font-mono-code text-2xl font-bold text-white" style="background-color:${accent}">
                       ${user.avatar ? `<img src="${esc(user.avatar)}" alt="${esc(user.username)}" class="w-full h-full object-cover" />` : esc(user.username.slice(0, 2).toUpperCase())}
                     </div>
@@ -5048,6 +4957,7 @@
                     <span class="px-2 py-0.5 rounded font-mono-code text-[11px] font-semibold text-white" style="background-color:${accent}44; border:1px solid ${accent}">Lv.${rk.level} • ${rk.tier}</span>
                     ${user.provider === 'google' ? `<span class="px-2 py-0.5 rounded bg-white/10 font-mono-code text-[10px] text-[#EEEEEE]">Google</span>` : ''}
                   </div>
+                  <p id="wardrobe-title" class="wardrobe-title" ${savedWardrobe.profileTitle === 'none' ? 'hidden' : ''}>${savedWardrobe.profileTitle === 'none' ? '' : titleLabel(savedWardrobe.profileTitle)}</p>
                   <p class="text-xs text-[#A6A0B8] mt-0.5">${esc(user.email)}</p>
                 </div>
               </div>
@@ -5062,6 +4972,29 @@
             </div>
 
             <p class="mt-4 text-xs sm:text-sm text-[#C9C3D8] leading-relaxed max-w-2xl">${esc(bio)}</p>
+            <form id="profile-wardrobe" class="profile-wardrobe" aria-labelledby="wardrobe-heading">
+              <p class="hero-kicker">Aksesori profil</p>
+              <h2 id="wardrobe-heading">Lemari Profil</h2>
+              <p>Padukan bingkai, gelar, dan banner sebelum menyimpan.</p>
+              <div id="wardrobe-preview" class="wardrobe-preview" data-banner="${savedWardrobe.bannerStyle}">
+                ${user.banner ? `<img class="wardrobe-gallery wardrobe-preview-art" src="${esc(user.banner)}" alt="" />` : ''}
+                <span class="wardrobe-preview-label">Pratinjau</span>
+                <div class="wardrobe-preview-identity">
+                  <span id="wardrobe-preview-frame" class="${getFrameClass(savedWardrobe.avatarFrame)}">
+                    <span class="av-frame-inner wardrobe-preview-avatar">${user.avatar ? `<img src="${esc(user.avatar)}" alt="" />` : esc(user.username.slice(0, 2).toUpperCase())}</span>
+                  </span>
+                  <div><strong>${esc(user.username)}</strong><span id="wardrobe-preview-title" class="wardrobe-title">${savedWardrobe.profileTitle === 'none' ? '' : titleLabel(savedWardrobe.profileTitle)}</span></div>
+                </div>
+              </div>
+              <div class="wardrobe-controls">
+                ${Object.entries(wardrobeFields).map(([key, label]) => `<label>${label}<select name="${key}">${Object.entries(WARDROBE[key]).map(([id, name]) => `<option value="${id}" ${savedWardrobe[key] === id ? 'selected' : ''}>${name}</option>`).join('')}</select></label>`).join('')}
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="submit" class="btn-primary" disabled>Simpan Aksesori</button>
+                <button type="reset" class="btn-secondary" disabled>Batalkan Pratinjau</button>
+              </div>
+              <p id="wardrobe-status" role="status"></p>
+            </form>
 
             <div class="mt-5 pt-5 border-t border-white/10 space-y-2">
               <div class="flex items-center justify-between font-mono-code text-xs text-[#A6A0B8]">
@@ -5266,12 +5199,63 @@
       }
     });
 
+    const wardrobe = root.querySelector('#profile-wardrobe');
+    weeklyReward(user.uid, rewardWeek).then((won) => {
+      if (!won || !wardrobe.isConnected || xpWeek() !== rewardWeek) return;
+      canWearWeeklyTitle = true;
+      const select = wardrobe.elements.namedItem('profileTitle');
+      const restore = select.value === savedWardrobe.profileTitle && user.profileTitle === 'weekly-star';
+      select.add(new Option('Bintang Pekan Ini', 'weekly-star'));
+      if (restore) {
+        savedWardrobe.profileTitle = 'weekly-star';
+        select.value = 'weekly-star';
+        previewWardrobe();
+      }
+    }).catch(() => {});
+
+    function previewWardrobe(message) {
+      const picks = Object.fromEntries(Object.keys(wardrobeFields).map((key) => [key, (key === 'profileTitle' && canWearWeeklyTitle && xpWeek() === rewardWeek && wardrobe.elements.namedItem(key).value === 'weekly-star') ? 'weekly-star' : wardrobeChoice(key, wardrobe.elements.namedItem(key).value)]));
+      root.querySelector('#wardrobe-avatar').className = getFrameClass(picks.avatarFrame);
+      root.querySelector('#wardrobe-banner').dataset.banner = picks.bannerStyle;
+      const title = root.querySelector('#wardrobe-title');
+      title.hidden = picks.profileTitle === 'none';
+      title.textContent = title.hidden ? '' : titleLabel(picks.profileTitle);
+      root.querySelector('#wardrobe-preview-frame').className = getFrameClass(picks.avatarFrame);
+      root.querySelector('#wardrobe-preview').dataset.banner = picks.bannerStyle;
+      root.querySelector('#wardrobe-preview-title').textContent = title.textContent;
+      const changed = Object.keys(picks).some((key) => picks[key] !== savedWardrobe[key]);
+      wardrobe.querySelectorAll('button').forEach((button) => { button.disabled = !changed; });
+      root.querySelector('#wardrobe-status').textContent = message || (changed ? 'Pratinjau belum disimpan.' : '');
+      return picks;
+    }
+    wardrobe.addEventListener('change', () => {
+      previewWardrobe();
+      if (!reducedMotion) root.querySelector('.wardrobe-preview-identity').animate(
+        [{ opacity: .7, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }],
+        { duration: 220, easing: 'ease-out' }
+      );
+    });
+    wardrobe.addEventListener('reset', (event) => {
+      event.preventDefault();
+      Object.entries(savedWardrobe).forEach(([key, id]) => { wardrobe.elements.namedItem(key).value = id; });
+      wardrobe.elements.namedItem('avatarFrame').focus();
+      previewWardrobe('Pratinjau dibatalkan.');
+    });
+    wardrobe.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const picks = previewWardrobe();
+      if (!updateUserProfile(picks)) return;
+      Object.assign(savedWardrobe, picks);
+      wardrobe.elements.namedItem('avatarFrame').focus();
+      previewWardrobe('Aksesori disimpan.');
+    });
+
     document.getElementById('inp-banner-file').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
       try {
         const dataUrl = await resizeImageFile(file, 960, 320, 0.80);
-        updateUserProfile({ banner: dataUrl });
+        updateUserProfile({ banner: dataUrl, bannerStyle: 'original' });
         showToast('Banner profil diperbarui dari galeri!');
         renderProfilePage();
       } catch (err) {
@@ -5507,7 +5491,7 @@
     } else {
       const m = users.find((u) => u.email === email && u.pass === pass);
       if (!m) { errEl.textContent = 'Email atau password salah.'; errEl.classList.remove('hidden'); return; }
-      saveJSON(KEYS.session, { ...m });
+      saveJSON(KEYS.session, { username: m.username, email: m.email });
       closeAuthModal();
       renderTopProfile();
       showToast(`Halo kembali, ${m.username}!`);

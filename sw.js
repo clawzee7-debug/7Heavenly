@@ -1,5 +1,5 @@
-const CACHE_NAME = '7heavenly-shell-v10';
-const SHELL_ASSETS = ['./', './index.html', './style.css', './script.js', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE_NAME = '7heavenly-shell-v16';
+const SHELL_ASSETS = ['./', './index.html', './style.css', './cinema.css', './script.js', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
