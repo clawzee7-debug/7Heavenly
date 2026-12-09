@@ -5167,14 +5167,7 @@
             </div>
 
             <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
-              <div class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Server MovieBox Stream (Opsional) &amp; Cadangan Data</div>
-              <form id="idlix-backend-form" class="flex flex-col sm:flex-row gap-2">
-                <input id="inp-idlix-url" type="url" value="${esc(MOVIEBOX_STREAM_CONFIG.getBaseUrl())}" placeholder="https://url-server-moviebox.example" class="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#09080D] border border-white/12 text-xs text-white font-mono-code" />
-                <div class="flex gap-2">
-                  <button type="submit" class="btn-primary !min-h-[38px] !py-1 !px-3.5 !text-xs">Simpan Server</button>
-                  <button type="button" id="btn-ping-idlix" class="btn-secondary !min-h-[38px] !py-1 !px-3 !text-xs">Cek Koneksi</button>
-                </div>
-              </form>
+              <div class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Cadangan Data</div>
               <div class="flex flex-wrap items-center gap-2 pt-1">
                 <button type="button" id="btn-toggle-lowdata" class="btn-secondary !min-h-[36px] !py-1 !px-3.5 !text-xs ${loadJSON(KEYS.lowData, false) ? 'border-emerald-400 text-emerald-300' : ''}">
                   <span>⚡ Mode Hemat Kuota: ${loadJSON(KEYS.lowData, false) ? 'ON' : 'OFF'}</span>
@@ -5380,27 +5373,6 @@
     document.getElementById('btn-share-id-card')?.addEventListener('click', () => {
       haptic(10);
       openMemberIdCardSheet(user, st, rk);
-    });
-
-    document.getElementById('idlix-backend-form')?.addEventListener('submit', (ev) => {
-      ev.preventDefault();
-      const raw = document.getElementById('inp-idlix-url')?.value.trim().replace(/\/+$/, '');
-      if (!raw || !raw.startsWith('http')) { showToast('Masukkan URL server http/https yang valid.'); return; }
-      saveJSON('7h_v3_idlix_backend', raw);
-      apiCache.clear();
-      showToast('Server MovieBox disimpan!');
-    });
-
-    document.getElementById('btn-ping-idlix')?.addEventListener('click', async () => {
-      const base = MOVIEBOX_STREAM_CONFIG.getBaseUrl();
-      showToast('Mengecek server MovieBox...');
-      try {
-        const res = await fetchJsonWithTimeout(`${base}/api/moviebox/health`, 6000, 'Offline');
-        if (res && res.status) showToast(`Server MovieBox Online! (${res.provider || base})`);
-        else showToast('Server merespons tapi status belum aktif.');
-      } catch {
-        showToast('Server MovieBox belum aktif atau URL belum diisi di Profil.');
-      }
     });
 
     document.getElementById('btn-toggle-lowdata')?.addEventListener('click', () => {
