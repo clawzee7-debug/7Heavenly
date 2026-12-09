@@ -484,6 +484,10 @@
     return servers;
   }
 
+  function buildXyureiServers(opts = {}) {
+    return buildCatalogServers(opts, opts);
+  }
+
   const MOVIE_GENRES = [
     { id: 0, name: 'Semua' },
     { id: 1, name: 'Action' },
@@ -651,6 +655,35 @@
     } catch {
       return CATALOG_INDEX;
     }
+  }
+
+  async function apiGet(path, opts = {}) {
+    const pStr = String(path || '');
+    const qMatch = pStr.match(/[?&]q=([^&]+)/);
+    const searchQ = qMatch ? decodeURIComponent(qMatch[1]) : '';
+    const mType = pStr.includes('/donghua') ? 'donghua' : (pStr.includes('/animeindo') ? 'anime' : null);
+    const rows = await supabaseSelect({ mediaType: mType, search: searchQ, limit: 25, force: Boolean(opts.force) });
+    return { results: rows };
+  }
+
+  async function movieGet(path, opts = {}) {
+    const pStr = String(path || '');
+    const qMatch = pStr.match(/[?&]q=([^&]+)/);
+    const searchQ = qMatch ? decodeURIComponent(qMatch[1]) : '';
+    const idMatch = pStr.match(/[?&]id=([^&]+)/);
+    if (pStr.includes('/detail') && idMatch) {
+      const item = await fetchCatalogItemByKey('movie', decodeURIComponent(idMatch[1]));
+      return item || { id: idMatch[1], title: 'Catalog Item', poster: '', overview: '' };
+    }
+    const isTv = /[?&]type=tv\b/i.test(pStr);
+    const rows = await supabaseSelect({
+      mediaType: isTv ? ['series', 'tv'] : 'movie',
+      search: searchQ,
+      orderBy: pStr.includes('latest') || pStr.includes('now_playing') ? 'id.desc' : 'rating.desc.nullslast,id.desc',
+      limit: 30,
+      force: Boolean(opts.force),
+    });
+    return { results: rows };
   }
 
   // ==================== 2. STORAGE, AUTH & LEVELING ====================
