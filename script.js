@@ -378,109 +378,138 @@
     return getSession();
   }
 
-  // ==================== 1. CONFIGURABLE API INTEGRATION LAYER ====================
-  const API_CONFIG = {
-    baseUrl: 'https://api.xyurei.biz.id/api',
-    timeoutMs: 16000,
-    endpoints: {
-      donghuaLatest: (page = 1) => `/donghua/latest?page=${page}`,
-      donghuaSchedule: (day = 'monday') => `/donghua/jadwal?day=${encodeURIComponent(day)}`,
-      donghuaSearch: (q) => `/donghua/search?q=${encodeURIComponent(q)}`,
-      donghuaDetail: (q) => `/donghua/detail?q=${encodeURIComponent(q)}`,
-      donghuaStream: (q, ep = '') =>
-        `/donghua/stream?q=${encodeURIComponent(q)}${ep ? `&episode=${encodeURIComponent(ep)}` : ''}`,
-      animeSearch: (q) => `/animeindo/search?q=${encodeURIComponent(q)}`,
-      animeDetail: (id) => `/animeindo/detail?id=${encodeURIComponent(id)}`,
-      animeStream: (epId) => `/animeindo/stream?id=${encodeURIComponent(epId)}`,
-    },
+  // ==================== 1. SUPABASE PUBLIC.CATALOG INTEGRATION LAYER ====================
+  const SUPABASE_CONFIG = {
+    url: 'https://onjjjqsogptcshmteany.supabase.co',
+    anonKey: 'sb_publishable_va1HINtVwGTVKI1vJ5M7Eg_KA2l8eEP',
+    table: 'catalog',
+    timeoutMs: 18000,
   };
 
-  const MOVIE_API_CONFIG = {
-    baseUrl: 'https://api.xyurei.biz.id',
-    timeoutMs: 20000,
-    endpoints: {
-      movies: (page = 1) => `/api/movie/list?type=movie&category=now_playing&page=${page}`,
-      trendingMovies: (page = 1) => `/api/movie/list?type=movie&category=trending&page=${page}`,
-      popularMovies: (page = 1) => `/api/movie/list?type=movie&category=popular&page=${page}`,
-      tv: (page = 1) => `/api/movie/list?type=tv&category=popular&page=${page}`,
-      trendingTv: (page = 1) => `/api/movie/list?type=tv&category=trending&page=${page}`,
-      topRatedTv: (page = 1) => `/api/movie/list?type=tv&category=top_rated&page=${page}`,
-      genres: (type = 'movie') => `/api/movie/genre?type=${encodeURIComponent(type)}`,
-      byGenre: (id, type = 'movie', page = 1) => `/api/movie/genre?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}&sort=popularity.desc&page=${page}`,
-      search: (q, type = 'multi', page = 1) => `/api/movie/search?q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}&page=${page}`,
-      detail: (kind, id) => `/api/movie/detail?id=${encodeURIComponent(id)}&type=${encodeURIComponent(kind === 'tv' ? 'tv' : 'movie')}`,
-      season: (id, season = 1) => `/api/movie/season?id=${encodeURIComponent(id)}&season=${encodeURIComponent(season)}`,
-      playerUrl: (id, kind = 'movie', season = 1, episode = 1, server = 1) => {
-        const t = kind === 'tv' ? 'tv' : 'movie';
-        return t === 'tv'
-          ? `https://api.xyurei.biz.id/api/movie/player?id=${encodeURIComponent(id)}&type=tv&season=${encodeURIComponent(season)}&episode=${encodeURIComponent(episode)}&server=${server}`
-          : `https://api.xyurei.biz.id/api/movie/player?id=${encodeURIComponent(id)}&type=movie&server=${server}`;
-      },
-    },
-  };
+  function isSupabaseConfigured() {
+    return (
+      Boolean(SUPABASE_CONFIG.url) &&
+      !SUPABASE_CONFIG.url.includes('YOUR_PROJECT_REF') &&
+      Boolean(SUPABASE_CONFIG.anonKey) &&
+      !SUPABASE_CONFIG.anonKey.includes('YOUR_SUPABASE_ANON_KEY')
+    );
+  }
 
-  function buildXyureiServers({ id, kind = 'movie', season = 1, episode = 1 }) {
+  function normalizeCatalogRow(row) {
+    if (!row || typeof row !== 'object') return null;
+    const rawType = String(row.media_type || '').toLowerCase().trim();
+    let kind = 'movie';
+    if (rawType === 'donghua') kind = 'donghua';
+    else if (rawType === 'anime') kind = 'anime';
+    else if (rawType === 'series' || rawType === 'tv') kind = 'tv';
+    else kind = 'movie';
+
+    const rowKey = String(row.source_key || row.id || row.external_id || row.title || '').trim();
+    const title = String(row.title || 'Untitled').trim();
+    const poster = String(row.poster_url || '').trim();
+    const streamUrl = String(row.stream_url || '').trim();
+    const ratingNum = Number(row.rating);
+    const yearNum = row.release_year ? String(row.release_year) : '';
+    const genreStr = String(row.genre || '').trim();
+
+    return {
+      id: row.id ?? rowKey,
+      key: rowKey,
+      sourceKey: rowKey,
+      externalId: String(row.external_id || rowKey),
+      kind,
+      mediaType: rawType || kind,
+      source: String(row.source || 'supabase'),
+      title,
+      poster,
+      year: yearNum,
+      genre: genreStr,
+      rating: Number.isFinite(ratingNum) && ratingNum > 0 ? Number(ratingNum.toFixed(1)) : 0,
+      synopsis: String(row.synopsis || '').trim(),
+      streamUrl,
+      raw: row,
+    };
+  }
+
+  function buildCatalogServers(itemOrRow, opts = {}) {
+    const item = itemOrRow && itemOrRow.raw ? itemOrRow : normalizeCatalogRow(itemOrRow);
+    const primaryUrl = (item && item.streamUrl) || '';
+    const extId = (item && item.externalId) || '';
+    const sourceKey = (item && item.sourceKey) || '';
+    const kind = (item && item.kind) || 'movie';
+    const season = Math.max(1, parseInt(opts.season, 10) || 1);
+    const episode = Math.max(1, parseInt(opts.episode, 10) || 1);
+
+    const ttMatch = (extId.match(/tt\d+/i) || sourceKey.match(/tt\d+/i) || []);
+    const imdbId = ttMatch[0] || '';
+    const malMatch = (sourceKey.match(/(?:donghua_mal|mal):(\d+)/i) || []);
+    const malId = malMatch[1] || (/^\d+$/.test(extId) && (kind === 'anime' || kind === 'donghua') ? extId : '');
+
     const servers = [];
-    for (let srv = 1; srv <= 4; srv++) {
-      servers.push({
-        name: srv === 1 ? 'Xyurei HD (Server 1)' : `Xyurei Server ${srv}`,
-        url: MOVIE_API_CONFIG.endpoints.playerUrl(id, kind, season, episode, srv),
-        kind: 'iframe',
-      });
+    const seenUrls = new Set();
+    const addSrv = (name, url) => {
+      const clean = String(url || '').trim();
+      if (!clean || seenUrls.has(clean)) return;
+      seenUrls.add(clean);
+      servers.push({ name, url: clean, kind: 'iframe' });
+    };
+
+    if (primaryUrl) {
+      addSrv('Supabase Stream (Utama)', primaryUrl);
     }
+
+    if (kind === 'movie') {
+      if (imdbId) {
+        addSrv('VidSrc.cc HD', `https://vidsrc.cc/v2/embed/movie/${imdbId}`);
+        addSrv('VidSrc.me Mirror', `https://vidsrc.me/embed/movie?imdb=${imdbId}`);
+        addSrv('VidSrc.xyz Backup', `https://vidsrc.xyz/embed/movie/${imdbId}`);
+      } else if (/^\d+$/.test(extId)) {
+        addSrv('VidSrc.cc HD', `https://vidsrc.cc/v2/embed/movie/${extId}`);
+      }
+    } else if (kind === 'tv') {
+      if (imdbId) {
+        addSrv('VidSrc.cc Series', `https://vidsrc.cc/v2/embed/tv/${imdbId}/${season}/${episode}`);
+        addSrv('VidSrc.me Series', `https://vidsrc.me/embed/tv?imdb=${imdbId}&season=${season}&episode=${episode}`);
+        addSrv('VidSrc.xyz Series', `https://vidsrc.xyz/embed/tv/${imdbId}/${season}-${episode}`);
+      } else if (/^\d+$/.test(extId)) {
+        addSrv('VidSrc.cc Series', `https://vidsrc.cc/v2/embed/tv/${extId}/${season}/${episode}`);
+      }
+    } else {
+      if (malId) {
+        addSrv('VidSrc Sub', `https://vidsrc.cc/v2/embed/anime/mal${malId}/${episode}/sub`);
+        addSrv('VidSrc Dub', `https://vidsrc.cc/v2/embed/anime/mal${malId}/${episode}/dub`);
+      }
+    }
+
     return servers;
   }
 
   const MOVIE_GENRES = [
     { id: 0, name: 'Semua' },
-    { id: 28, name: 'Aksi' },
-    { id: 12, name: 'Petualangan' },
-    { id: 16, name: 'Animasi' },
-    { id: 35, name: 'Komedi' },
-    { id: 80, name: 'Kejahatan' },
-    { id: 99, name: 'Dokumenter' },
-    { id: 18, name: 'Drama' },
-    { id: 10751, name: 'Keluarga' },
-    { id: 14, name: 'Fantasi' },
-    { id: 36, name: 'Sejarah' },
-    { id: 27, name: 'Horor' },
-    { id: 10402, name: 'Musik' },
-    { id: 9648, name: 'Misteri' },
-    { id: 10749, name: 'Romantis' },
-    { id: 878, name: 'Sci-Fi' },
-    { id: 53, name: 'Thriller' },
-    { id: 10752, name: 'Perang' },
-    { id: 37, name: 'Barat' },
+    { id: 1, name: 'Action' },
+    { id: 2, name: 'Adventure' },
+    { id: 3, name: 'Animation' },
+    { id: 4, name: 'Comedy' },
+    { id: 5, name: 'Crime' },
+    { id: 6, name: 'Drama' },
+    { id: 7, name: 'Family' },
+    { id: 8, name: 'Fantasy' },
+    { id: 9, name: 'Horror' },
+    { id: 10, name: 'Mystery' },
+    { id: 11, name: 'Romance' },
+    { id: 12, name: 'Sci-Fi' },
+    { id: 13, name: 'Thriller' },
   ];
 
-  const CATALOG_INDEX = [
-    { kind: 'anime', query: 'one piece', title: 'One Piece', year: 1999, rating: 8.73, pop: 100, status: 'Ongoing', genres: ['Action', 'Adventure', 'Fantasy'] },
-    { kind: 'anime', query: 'solo leveling', title: 'Solo Leveling', year: 2024, rating: 8.65, pop: 98, status: 'Ongoing', genres: ['Action', 'Fantasy'] },
-    { kind: 'anime', query: 'jujutsu kaisen', title: 'Jujutsu Kaisen', year: 2020, rating: 8.62, pop: 96, status: 'Ongoing', genres: ['Action', 'Supernatural'] },
-    { kind: 'anime', query: 'kimetsu no yaiba', title: 'Kimetsu no Yaiba', year: 2019, rating: 8.55, pop: 95, status: 'Ongoing', genres: ['Action', 'Supernatural'] },
-    { kind: 'anime', query: 'frieren', title: 'Sousou no Frieren', year: 2023, rating: 9.14, pop: 94, status: 'Completed', genres: ['Adventure', 'Drama', 'Fantasy'] },
-    { kind: 'anime', query: 'shingeki no kyojin', title: 'Attack on Titan', year: 2013, rating: 8.95, pop: 93, status: 'Completed', genres: ['Action', 'Drama'] },
-    { kind: 'anime', query: 'bleach', title: 'Bleach', year: 2004, rating: 8.31, pop: 90, status: 'Completed', genres: ['Action', 'Supernatural'] },
-    { kind: 'anime', query: 'naruto shippuden', title: 'Naruto Shippuden', year: 2007, rating: 8.28, pop: 92, status: 'Completed', genres: ['Action', 'Adventure'] },
-    { kind: 'donghua', query: 'Swallowed Star', title: 'Swallowed Star', year: 2020, rating: 8.58, pop: 97, status: 'Ongoing', genres: ['Action', 'Sci-Fi', 'Cultivation'] },
-    { kind: 'donghua', query: 'Renegade Immortal', title: 'Renegade Immortal', year: 2023, rating: 8.71, pop: 96, status: 'Ongoing', genres: ['Action', 'Fantasy', 'Cultivation'] },
-    { kind: 'donghua', query: 'Battle Through the Heavens', title: 'Battle Through the Heavens', year: 2017, rating: 8.64, pop: 95, status: 'Ongoing', genres: ['Action', 'Adventure', 'Cultivation'] },
-    { kind: 'donghua', query: 'Perfect World', title: 'Perfect World', year: 2021, rating: 8.42, pop: 91, status: 'Ongoing', genres: ['Action', 'Fantasy', 'Cultivation'] },
-    { kind: 'donghua', query: 'Soul Land', title: 'Soul Land', year: 2018, rating: 8.52, pop: 93, status: 'Completed', genres: ['Action', 'Fantasy', 'Cultivation'] },
-    { kind: 'donghua', query: 'Martial Master', title: 'Martial Master', year: 2020, rating: 8.10, pop: 86, status: 'Ongoing', genres: ['Action', 'Cultivation'] },
-  ];
-
-  const ALL_GENRES = ['Action', 'Adventure', 'Fantasy', 'Cultivation', 'Supernatural', 'Drama', 'Sci-Fi'];
+  const ALL_GENRES = ['Action', 'Adventure', 'Fantasy', 'Drama', 'Sci-Fi', 'Comedy', 'Horror', 'Thriller', 'Romance'];
+  let CATALOG_INDEX = [];
   const apiCache = new Map();
   const SWR_KEY = '7h_v3_swr_cache';
-  const SWR_TTL_MS = 15 * 60 * 1000;
 
   function readSwrCache(cacheKey) {
     try {
       const store = JSON.parse(localStorage.getItem(SWR_KEY) || '{}');
-      const entry = store[cacheKey];
-      if (!entry || !entry.data) return null;
-      return entry;
+      return store[cacheKey] || null;
     } catch { return null; }
   }
 
@@ -489,1535 +518,142 @@
       const store = JSON.parse(localStorage.getItem(SWR_KEY) || '{}');
       store[cacheKey] = { ts: Date.now(), data };
       const keys = Object.keys(store);
-      if (keys.length > 24) {
+      if (keys.length > 35) {
         keys.sort((a, b) => (store[a]?.ts || 0) - (store[b]?.ts || 0));
-        keys.slice(0, keys.length - 24).forEach((k) => delete store[k]);
+        keys.slice(0, keys.length - 35).forEach((k) => delete store[k]);
       }
       localStorage.setItem(SWR_KEY, JSON.stringify(store));
     } catch {}
   }
 
-  async function fetchJsonWithTimeout(url, timeoutMs, errLabel) {
+  async function supabaseSelect({
+    mediaType = null,
+    search = '',
+    genre = '',
+    orderBy = 'id.desc',
+    limit = 30,
+    offset = 0,
+    cacheKey = '',
+    swr = true,
+    force = false,
+  } = {}) {
+    const key = cacheKey || `sb:${Array.isArray(mediaType) ? mediaType.join(',') : (mediaType || 'all')}:${search}:${genre}:${orderBy}:${limit}:${offset}`;
+    if (!force && apiCache.has(key)) return apiCache.get(key);
+
+    const swrEntry = !force && swr ? readSwrCache(key) : null;
+    if (swrEntry && Array.isArray(swrEntry.data)) {
+      apiCache.set(key, swrEntry.data);
+      return swrEntry.data;
+    }
+
+    if (!isSupabaseConfigured()) {
+      throw new Error('Isi SUPABASE_CONFIG.url dan SUPABASE_CONFIG.anonKey di bagian atas script.js');
+    }
+
+    const params = new URLSearchParams();
+    params.set('select', 'id,source_key,external_id,media_type,source,title,release_year,genre,rating,synopsis,poster_url,stream_url');
+    if (mediaType) {
+      if (Array.isArray(mediaType)) {
+        params.set('media_type', `in.(${mediaType.join(',')})`);
+      } else {
+        params.set('media_type', `eq.${mediaType}`);
+      }
+    }
+    if (search && String(search).trim()) {
+      const cleanQ = String(search).trim().replace(/[,()*]/g, ' ');
+      params.set('title', `ilike.*${cleanQ}*`);
+    }
+    if (genre && String(genre).trim() && String(genre).toLowerCase() !== 'semua') {
+      const cleanG = String(genre).trim().replace(/[,()*]/g, ' ');
+      params.set('genre', `ilike.*${cleanG}*`);
+    }
+    if (orderBy) params.set('order', orderBy);
+    params.set('limit', String(Math.max(1, Math.min(200, Number(limit) || 30))));
+    params.set('offset', String(Math.max(0, Number(offset) || 0)));
+
+    const url = `${SUPABASE_CONFIG.url.replace(/\/+$/, '')}/rest/v1/${SUPABASE_CONFIG.table}?${params.toString()}`;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const timer = setTimeout(() => ctrl.abort(), SUPABASE_CONFIG.timeoutMs);
+
     try {
-      const res = await fetch(url, { signal: ctrl.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      if (json && json.status === false) throw new Error(json.message || errLabel);
-      return (json && typeof json.result === 'object' && json.result !== null) ? json.result : json;
+      const res = await fetch(url, {
+        method: 'GET',
+        signal: ctrl.signal,
+        headers: {
+          apikey: SUPABASE_CONFIG.anonKey,
+          Authorization: `Bearer ${SUPABASE_CONFIG.anonKey}`,
+          Accept: 'application/json',
+        },
+      });
+      if (!res.ok) {
+        const errTxt = await res.text().catch(() => '');
+        throw new Error(`Supabase HTTP ${res.status}${errTxt ? `: ${errTxt.slice(0, 120)}` : ''}`);
+      }
+      const rawRows = await res.json();
+      const normalized = (Array.isArray(rawRows) ? rawRows : []).map(normalizeCatalogRow).filter(Boolean);
+      apiCache.set(key, normalized);
+      if (swr) writeSwrCache(key, normalized);
+      return normalized;
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async function apiGet(path, opts = {}) {
-    if (apiCache.has(path) && !opts.force) return apiCache.get(path);
-    const swrEntry = opts.swr ? readSwrCache(`api:${path}`) : null;
-    if (swrEntry && !opts.force) {
-      apiCache.set(path, swrEntry.data);
-      if (Date.now() - swrEntry.ts > 60000) {
-        fetchJsonWithTimeout(`${API_CONFIG.baseUrl}${path}`, API_CONFIG.timeoutMs, 'API error')
-          .then((fresh) => {
-            apiCache.set(path, fresh);
-            writeSwrCache(`api:${path}`, fresh);
-            if (typeof opts.onFresh === 'function') opts.onFresh(fresh);
-          })
-          .catch(() => {});
-      }
-      return swrEntry.data;
-    }
-    const data = await fetchJsonWithTimeout(`${API_CONFIG.baseUrl}${path}`, API_CONFIG.timeoutMs, 'API error');
-    apiCache.set(path, data);
-    if (opts.swr) writeSwrCache(`api:${path}`, data);
-    return data;
-  }
+  async function fetchCatalogItemByKey(kind, key) {
+    const cleanKey = String(key || '').trim();
+    if (!cleanKey) return null;
 
-  async function movieGet(path, opts = {}) {
-    const cacheKey = `movie:${path}`;
-    if (apiCache.has(cacheKey) && !opts.force) return apiCache.get(cacheKey);
-    const swrEntry = opts.swr ? readSwrCache(cacheKey) : null;
-    if (swrEntry && !opts.force) {
-      apiCache.set(cacheKey, swrEntry.data);
-      if (Date.now() - swrEntry.ts > SWR_TTL_MS / 3) {
-        fetchJsonWithTimeout(`${MOVIE_API_CONFIG.baseUrl}${path}`, MOVIE_API_CONFIG.timeoutMs, 'Movie API error')
-          .then((fresh) => {
-            apiCache.set(cacheKey, fresh);
-            writeSwrCache(cacheKey, fresh);
-            if (typeof opts.onFresh === 'function') opts.onFresh(fresh);
-          })
-          .catch(() => {});
-      }
-      return swrEntry.data;
-    }
-    const data = await fetchJsonWithTimeout(`${MOVIE_API_CONFIG.baseUrl}${path}`, MOVIE_API_CONFIG.timeoutMs, 'Movie API error');
-    apiCache.set(cacheKey, data);
-    if (opts.swr) writeSwrCache(cacheKey, data);
-    return data;
-  }
+    const cacheHit = [...apiCache.values()].flat().find(
+      (it) => it && typeof it === 'object' && (String(it.key) === cleanKey || String(it.sourceKey) === cleanKey || String(it.id) === cleanKey)
+    );
+    if (cacheHit) return cacheHit;
 
-  // ==================== 2. STORAGE, AUTH & LEVELING ====================
-  const KEYS = {
-    users: '7h_v3_users',
-    session: '7h_v3_session',
-    stats: '7h_v3_stats',
-    favorites: '7h_v3_favorites',
-    history: '7h_v3_history',
-    comments: '7h_v3_comments',
-    posters: '7h_v3_posters',
-    playlists: '7h_v3_playlists',
-    watchedEps: '7h_v3_watched_eps',
-    serverPrefs: '7h_v3_server_prefs',
-    reactions: '7h_v3_reactions',
-    streak: '7h_v3_streak',
-    searchHist: '7h_v3_search_hist',
-    theme: '7h_v3_theme',
-    pollVote: '7h_v3_poll_vote',
-    queue: '7h_v3_queue',
-    lowData: '7h_v3_low_data',
-    colorGrade: '7h_v3_color_grade',
-    lastRoute: '7h_v3_last_route',
-  };
-
-  function loadJSON(key, fb) {
-    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fb; }
-    catch { return fb; }
-  }
-  function saveJSON(key, val) {
-    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
-  }
-
-  function getSession() {
-    const session = loadJSON(KEYS.session, null);
-    if (!session || !Object.prototype.hasOwnProperty.call(session, 'pass')) return session;
-    const { pass, ...profile } = session;
-    saveJSON(KEYS.session, profile);
-    return profile;
-  }
-
-  function updateUserProfile(patch) {
-    const cur = getSession();
-    if (!cur) return null;
-    const updated = { ...cur, ...patch };
-    saveJSON(KEYS.session, updated);
-    const users = loadJSON(KEYS.users, []);
-    const idx = users.findIndex((u) => u.email === cur.email);
-    if (idx >= 0) {
-      users[idx] = { ...users[idx], ...patch };
-      saveJSON(KEYS.users, users);
-    }
-    renderTopProfile();
-    syncUserToCloud();
-    return updated;
-  }
-
-  function resizeImageFile(file, maxW, maxH, quality = 0.82) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('Format gambar tidak didukung'));
-        img.onload = () => {
-          const ratio = Math.min(maxW / img.width, maxH / img.height, 1);
-          const w = Math.max(1, Math.round(img.width * ratio));
-          const h = Math.max(1, Math.round(img.height * ratio));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', quality));
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    });
-  }
-
-  const AVATAR_FRAMES = [
-    { id: 'none', name: 'Polos', cls: '', minLv: 1 },
-    { id: 'vortex', name: 'Royal Vortex', cls: 'av-frame-wrap av-frame-vortex', minLv: 1 },
-    { id: 'neon', name: 'Cyber Pulse', cls: 'av-frame-wrap av-frame-neon', minLv: 1 },
-    { id: 'sakura', name: 'Sakura Bloom', cls: 'av-frame-wrap av-frame-sakura', minLv: 2 },
-    { id: 'cyber', name: 'Emerald Matrix', cls: 'av-frame-wrap av-frame-cyber', minLv: 3 },
-    { id: 'flame', name: 'Sovereign Flame', cls: 'av-frame-wrap av-frame-flame', minLv: 4 },
-  ];
-
-  const NAME_STYLES = [
-    { id: 'default', name: 'Standar', cls: 'text-white' },
-    { id: 'aurora', name: 'Aurora Shimmer', cls: 'uname-aurora' },
-    { id: 'purple', name: 'Royal Glow', cls: 'uname-glow-purple' },
-    { id: 'gold', name: 'Sovereign Gold', cls: 'uname-glow-gold' },
-    { id: 'crimson', name: 'Crimson Neon', cls: 'uname-glow-crimson' },
-    { id: 'cyan', name: 'Cyan Electric', cls: 'uname-glow-cyan' },
-  ];
-
-  const WARDROBE = {
-    avatarFrame: { none: 'Tanpa bingkai', eclipse: 'Halo Gerhana', jade: 'Lingkar Giok', astral: 'Mahkota Astral', ember: 'Bara Senja' },
-    profileTitle: { none: 'Tanpa gelar', wanderer: 'Pengembara Langit Ketujuh', curator: 'Kurator Tengah Malam', stargazer: 'Penjaga Rasi', nightowl: 'Penonton Tengah Malam' },
-    bannerStyle: { original: 'Bawaan / galeri', sect: 'Puncak Sekte', tokyo: 'Neo Tokyo', astral: 'Observatorium Astral', ember: 'Langit Senja' },
-  };
-  function wardrobeChoice(key, value) {
-    return Object.hasOwn(WARDROBE[key], value) ? value : Object.keys(WARDROBE[key])[0];
-  }
-  function getFrameClass(id) {
-    const frame = wardrobeChoice('avatarFrame', id);
-    return frame === 'none' ? '' : `wardrobe-frame wardrobe-frame--${frame}`;
-  }
-
-  function getNameStyleClass(styleId) {
-    const s = NAME_STYLES.find((x) => x.id === styleId);
-    return s ? s.cls : 'text-white';
-  }
-
-  function spawnFloatingBurst(x, y, symbols = ['✨', '⚡', '🔥']) {
-    for (let i = 0; i < 6; i++) {
-      const el = document.createElement('span');
-      el.className = 'floating-burst';
-      el.textContent = symbols[i % symbols.length];
-      el.style.left = `${Math.max(12, Math.min(window.innerWidth - 32, x + (Math.random() * 54 - 27)))}px`;
-      el.style.top = `${Math.max(24, y - 8)}px`;
-      el.style.animationDelay = `${i * 0.04}s`;
-      document.body.appendChild(el);
-      setTimeout(() => el.remove(), 1050);
-    }
-  }
-
-  function getStats() { return loadJSON(KEYS.stats, { xp: 0, epsWatched: 0, watchedKeys: [] }); }
-  function getRank(xp) {
-    const level = Math.floor((xp || 0) / 100) + 1;
-    const progress = (xp || 0) % 100;
-    let tier = 'Qi Condensation', grade = 'F', ring = 'purple';
-    if (level >= 15) { tier = 'Heavenly Sovereign'; grade = 'S'; ring = 'gold'; }
-    else if (level >= 10) { tier = 'Nascent Soul'; grade = 'A'; ring = 'gold'; }
-    else if (level >= 6) { tier = 'Golden Core'; grade = 'B'; ring = 'gold'; }
-    else if (level >= 3) { tier = 'Foundation'; grade = 'D'; ring = 'purple'; }
-    return { level, progress, tier, grade, ring };
-  }
-
-  function awardXP(amount, uniqueKey = null) {
-    const st = getStats();
-    if (uniqueKey) {
-      if (!Array.isArray(st.watchedKeys)) st.watchedKeys = [];
-      if (st.watchedKeys.includes(uniqueKey)) return;
-      st.watchedKeys.push(uniqueKey);
-      st.epsWatched = (st.epsWatched || 0) + 1;
-    }
-    const prevLv = getRank(st.xp).level;
-    st.xp = (st.xp || 0) + amount;
-    saveJSON(KEYS.stats, st);
-    renderTopProfile();
-    syncUserToCloud();
-    const cur = getRank(st.xp);
-    if (cur.level > prevLv) {
-      showToast(`🎉 Naik ke Level ${cur.level} (${cur.tier})!`);
-      spawnFloatingBurst(window.innerWidth / 2, 110, ['🎉', '⚡', '👑', '✨']);
-    }
-  }
-
-  function getWatchedEpSet() {
-    const arr = loadJSON(KEYS.watchedEps, []);
-    return new Set(Array.isArray(arr) ? arr : []);
-  }
-  function markEpisodeWatched(kind, seriesKey, epParam) {
-    if (!kind || !seriesKey || !epParam) return;
-    const set = getWatchedEpSet();
-    set.add(`${kind}:${seriesKey}:${epParam}`);
-    const list = [...set].slice(-600);
-    saveJSON(KEYS.watchedEps, list);
-  }
-  function isEpisodeWatched(kind, seriesKey, epParam) {
-    return getWatchedEpSet().has(`${kind}:${seriesKey}:${epParam}`);
-  }
-
-  function getPlaylists() {
-    const p = loadJSON(KEYS.playlists, []);
-    return Array.isArray(p) ? p : [];
-  }
-  function savePlaylists(list) {
-    saveJSON(KEYS.playlists, Array.isArray(list) ? list.slice(0, 30) : []);
-    syncUserToCloud();
-  }
-  function createPlaylist(name) {
-    const clean = String(name || '').trim().slice(0, 40);
-    if (!clean) return null;
-    const list = getPlaylists();
-    const item = { id: `pl_${Date.now().toString(36)}`, name: clean, items: [], createdAt: Date.now() };
-    list.unshift(item);
-    savePlaylists(list);
-    return item;
-  }
-  function addItemToPlaylist(playlistId, mediaItem) {
-    const list = getPlaylists();
-    const pl = list.find((p) => p.id === playlistId);
-    if (!pl) return false;
-    pl.items = Array.isArray(pl.items) ? pl.items : [];
-    const exists = pl.items.some((x) => String(x.kind) === String(mediaItem.kind) && String(x.key) === String(mediaItem.key));
-    if (exists) return false;
-    pl.items.unshift({ ...mediaItem, addedAt: Date.now() });
-    savePlaylists(list);
-    return true;
-  }
-  function removeItemFromPlaylist(playlistId, kind, key) {
-    const list = getPlaylists();
-    const pl = list.find((p) => p.id === playlistId);
-    if (!pl || !Array.isArray(pl.items)) return;
-    pl.items = pl.items.filter((x) => !(String(x.kind) === String(kind) && String(x.key) === String(key)));
-    savePlaylists(list);
-  }
-
-  function haptic(ms = 10) {
-    try { if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(ms); } catch {}
-  }
-
-  function applySavedTheme(themeName = null) {
-    const t = themeName || loadJSON(KEYS.theme, 'purple');
-    document.body.classList.remove('theme-crimson', 'theme-emerald', 'theme-gold', 'theme-amoled');
-    if (t && t !== 'purple') document.body.classList.add(`theme-${t}`);
-    saveJSON(KEYS.theme, t);
-  }
-
-  function applyLowDataMode(val = null) {
-    const on = val !== null ? Boolean(val) : Boolean(loadJSON(KEYS.lowData, false));
-    document.body.classList.toggle('low-data-mode', on);
-    saveJSON(KEYS.lowData, on);
-    return on;
-  }
-
-  // === ATOMIC CLOUD SOCIAL SYNC (SUBCOLLECTION COMMENTS & ATOMIC INCREMENT REACTIONS) ===
-  function safeDocId(epKey) {
-    return String(epKey || 'ep').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
-  }
-
-  async function pullEpisodeSocialFromCloud(epKey, onUpdate) {
-    if (!fbDb || !epKey) return;
-    const docRef = fbDb.collection('episode_social').doc(safeDocId(epKey));
-    try {
-      const [metaRes, subRes] = await Promise.allSettled([
-        withTimeout(docRef.get(), 3500),
-        withTimeout(docRef.collection('comments').orderBy('createdAt', 'desc').limit(50).get(), 3500),
-      ]);
-      let changed = false;
-      const incoming = [];
-      if (subRes.status === 'fulfilled' && subRes.value && !subRes.value.empty) {
-        subRes.value.forEach((doc) => {
-          const item = doc.data();
-          if (item && item.id) incoming.push(item);
-        });
-      }
-      if (metaRes.status === 'fulfilled' && metaRes.value && metaRes.value.exists) {
-        const d = metaRes.value.data() || {};
-        if (Array.isArray(d.comments)) d.comments.forEach((c) => { if (c && c.id) incoming.push(c); });
-        if (d.reactions && typeof d.reactions === 'object') {
-          const allR = loadJSON(KEYS.reactions, {});
-          const cur = allR[epKey] || { fire: 12, cry: 4, mind: 7, laugh: 5, userPick: '' };
-          allR[epKey] = {
-            fire: Math.max(0, 12 + (Number(d.reactions.fire) || 0)),
-            cry: Math.max(0, 4 + (Number(d.reactions.cry) || 0)),
-            mind: Math.max(0, 7 + (Number(d.reactions.mind) || 0)),
-            laugh: Math.max(0, 5 + (Number(d.reactions.laugh) || 0)),
-            userPick: cur.userPick || '',
-          };
-          saveJSON(KEYS.reactions, allR);
-          changed = true;
-        }
-      }
-      if (incoming.length) {
-        const allC = loadJSON(KEYS.comments, {});
-        const local = Array.isArray(allC[epKey]) ? allC[epKey] : [];
-        const map = new Map();
-        [...local, ...incoming].forEach((c) => { if (c && c.id) map.set(c.id, { ...(map.get(c.id) || {}), ...c }); });
-        allC[epKey] = [...map.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 60);
-        saveJSON(KEYS.comments, allC);
-        changed = true;
-      }
-      if (changed && typeof onUpdate === 'function') onUpdate();
-    } catch {}
-  }
-
-  function pushCommentToCloud(epKey, commentObj) {
-    if (!fbDb || !epKey || !commentObj || !commentObj.id) return;
-    try {
-      const docRef = fbDb.collection('episode_social').doc(safeDocId(epKey));
-      docRef.collection('comments').doc(commentObj.id).set(commentObj).catch(() => {});
-    } catch {}
-  }
-
-  function pushReactionDeltaToCloud(epKey, prevPick, nextPick) {
-    if (!fbDb || !epKey || prevPick === nextPick) return;
-    const FV = window.firebase?.firestore?.FieldValue;
-    if (!FV || typeof FV.increment !== 'function') return;
-    const patch = { updatedAt: Date.now() };
-    const reactionsPatch = {};
-    if (prevPick) reactionsPatch[prevPick] = FV.increment(-1);
-    if (nextPick) reactionsPatch[nextPick] = FV.increment(1);
-    patch.reactions = reactionsPatch;
-    try {
-      fbDb.collection('episode_social').doc(safeDocId(epKey)).set(patch, { merge: true }).catch(() => {});
-    } catch {}
-  }
-
-  // === BACKUP & RESTORE JSON ENGINE ===
-  function exportAccountBackupJSON() {
-    const payload = {
-      app: '7HEAVENLY',
-      version: '5.0',
-      exportedAt: new Date().toISOString(),
-      data: {
-        session: getSession(),
-        stats: loadJSON(KEYS.stats, null),
-        favorites: loadJSON(KEYS.favorites, []),
-        history: loadJSON(KEYS.history, []),
-        playlists: loadJSON(KEYS.playlists, []),
-        queue: loadJSON(KEYS.queue, []),
-        watchedEps: loadJSON(KEYS.watchedEps, []),
-        streak: loadJSON(KEYS.streak, null),
-        theme: loadJSON(KEYS.theme, 'purple'),
-      },
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `7heavenly-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-    showToast('File backup JSON berhasil diunduh!');
-  }
-
-  function importAccountBackupFile(file, onDone) {
-    const reader = new FileReader();
-    reader.onerror = () => showToast('Gagal membaca file backup.');
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || '{}'));
-        const d = parsed && parsed.data ? parsed.data : parsed;
-        if (!d || typeof d !== 'object' || Array.isArray(d) || !Object.keys(d).some((key) =>
-          ['session', 'stats', 'favorites', 'history', 'playlists', 'queue', 'watchedEps', 'streak', 'theme'].includes(key)
-        )) throw new Error('Format JSON tidak valid.');
-        if (d.stats != null && (typeof d.stats !== 'object' || Array.isArray(d.stats) ||
-          !Number.isFinite(d.stats.xp) || !Number.isFinite(d.stats.epsWatched) || !Array.isArray(d.stats.watchedKeys))) {
-          throw new Error('Statistik backup tidak valid.');
-        }
-        if (d.stats) saveJSON(KEYS.stats, d.stats);
-        if (Array.isArray(d.favorites)) saveJSON(KEYS.favorites, d.favorites);
-        if (Array.isArray(d.history)) saveJSON(KEYS.history, d.history);
-        if (Array.isArray(d.playlists)) saveJSON(KEYS.playlists, d.playlists);
-        if (Array.isArray(d.queue)) saveJSON(KEYS.queue, d.queue);
-        if (Array.isArray(d.watchedEps)) saveJSON(KEYS.watchedEps, d.watchedEps);
-        if (d.streak) saveJSON(KEYS.streak, d.streak);
-        if (d.theme) applySavedTheme(d.theme);
-        if (d.session && !getSession()) saveJSON(KEYS.session, d.session);
-        renderTopProfile();
-        syncUserToCloud();
-        showToast('Backup akun berhasil dipulihkan!');
-        if (typeof onDone === 'function') onDone();
-      } catch (err) {
-        showToast(err.message || 'Gagal membaca file backup.');
-      }
-    };
-    reader.readAsText(file);
-  }
-
-  // === VISUAL VIP MEMBER ID CARD (CANVAS PNG GENERATOR) ===
-  function openMemberIdCardSheet(user, st, rk) {
-    openBottomSheet({
-      title: 'Kartu VIP Member 7HEAVENLY',
-      subtitle: 'Unduh gambar PNG siap pamer ke Discord, WA, atau IG',
-      html: `
-        <div class="space-y-3.5">
-          <div class="rounded-xl overflow-hidden border border-white/15 bg-[#09080D]">
-            <canvas id="vip-card-canvas" width="900" height="500" class="w-full h-auto block"></canvas>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <button type="button" id="btn-dl-vip-png" class="btn-primary flex-1 !justify-center !text-xs">⬇ Unduh PNG HD</button>
-            <button type="button" id="btn-copy-vip-txt" class="btn-secondary !text-xs">📋 Salin Teks</button>
-          </div>
-        </div>
-      `,
-      onMount: (body) => {
-        const cv = body.querySelector('#vip-card-canvas');
-        if (!cv) return;
-        const ctx = cv.getContext('2d');
-        const accent = user.accent || '#7C3AED';
-        const streak = getDailyStreak();
-
-        const drawCard = (avImg = null) => {
-          // Background gradient
-          const grad = ctx.createLinearGradient(0, 0, 900, 500);
-          grad.addColorStop(0, '#130D24');
-          grad.addColorStop(0.55, '#0B0A12');
-          grad.addColorStop(1, '#1A1030');
-          ctx.fillStyle = grad;
-          ctx.fillRect(0, 0, 900, 500);
-
-          // Decorative ambient glow circles
-          const glow1 = ctx.createRadialGradient(780, 90, 10, 780, 90, 260);
-          glow1.addColorStop(0, `${accent}66`);
-          glow1.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = glow1;
-          ctx.fillRect(0, 0, 900, 500);
-
-          const glow2 = ctx.createRadialGradient(140, 440, 10, 140, 440, 240);
-          glow2.addColorStop(0, 'rgba(245, 158, 11, 0.22)');
-          glow2.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = glow2;
-          ctx.fillRect(0, 0, 900, 500);
-
-          // Outer VIP border
-          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-          ctx.lineWidth = 3;
-          ctx.strokeRect(20, 20, 860, 460);
-
-          // Header brand
-          ctx.fillStyle = '#C4B5FD';
-          ctx.font = 'bold 20px monospace';
-          ctx.fillText('7HEAVENLY · VIP MEMBER PASS', 52, 68);
-          ctx.fillStyle = '#E5C07B';
-          ctx.font = 'bold 18px monospace';
-          ctx.fillText(`RANK ${rk.grade} · LV.${rk.level}`, 700, 68);
-
-          // Avatar Circle + Frame
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(130, 196, 68, 0, Math.PI * 2);
-          ctx.strokeStyle = accent;
-          ctx.lineWidth = 6;
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(130, 196, 62, 0, Math.PI * 2);
-          ctx.clip();
-          if (avImg) {
-            ctx.drawImage(avImg, 68, 134, 124, 124);
-          } else {
-            ctx.fillStyle = accent;
-            ctx.fillRect(68, 134, 124, 124);
-            ctx.fillStyle = '#FFFFFF';
-            ctx.font = 'bold 44px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText((user.username || '7H').slice(0, 2).toUpperCase(), 130, 212);
-            ctx.textAlign = 'left';
-          }
-          ctx.restore();
-
-          // Username & Title
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = 'bold 42px sans-serif';
-          ctx.fillText((user.username || 'Member').slice(0, 20), 226, 178);
-
-          ctx.fillStyle = '#C4B5FD';
-          ctx.font = 'bold 20px monospace';
-          ctx.fillText(`${rk.tier}${user.titleBadge ? ` · [${user.titleBadge}]` : ''}`, 226, 214);
-
-          ctx.fillStyle = '#A6A0B8';
-          ctx.font = '18px sans-serif';
-          ctx.fillText((user.bio || 'Enter The World Beyond Imagination.').slice(0, 48), 226, 248);
-
-          // XP Bar
-          ctx.fillStyle = 'rgba(255,255,255,0.12)';
-          ctx.fillRect(52, 294, 796, 14);
-          ctx.fillStyle = accent;
-          ctx.fillRect(52, 294, Math.max(24, Math.round(796 * (rk.progress / 100))), 14);
-          ctx.fillStyle = '#D6D1E5';
-          ctx.font = '15px monospace';
-          ctx.fillText(`TOTAL XP: ${st.xp || 0}   |   PROGRESS: ${rk.progress}/100 KE LV.${rk.level + 1}`, 52, 332);
-
-          // Stat Boxes
-          const statsRow = [
-            { lbl: 'EPISODE DITONTON', val: `${st.epsWatched || 0} EP` },
-            { lbl: 'DAILY STREAK', val: `${streak.count} HARI` },
-            { lbl: 'KOLEKSI FAVORIT', val: `${getFavorites().length} JUDUL` },
-            { lbl: 'PLAYLIST', val: `${getPlaylists().length} LIST` },
-          ];
-          statsRow.forEach((bx, idx) => {
-            const x = 52 + idx * 204;
-            ctx.fillStyle = 'rgba(255,255,255,0.05)';
-            ctx.fillRect(x, 360, 186, 86);
-            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(x, 360, 186, 86);
-            ctx.fillStyle = '#A6A0B8';
-            ctx.font = 'bold 12px monospace';
-            ctx.fillText(bx.lbl, x + 16, 388);
-            ctx.fillStyle = idx === 1 ? '#E5C07B' : '#FFFFFF';
-            ctx.font = 'bold 26px monospace';
-            ctx.fillText(bx.val, x + 16, 426);
-          });
-        };
-
-        if (user.avatar) {
-          const im = new Image();
-          im.crossOrigin = 'anonymous';
-          im.onload = () => drawCard(im);
-          im.onerror = () => drawCard(null);
-          im.src = user.avatar;
-        } else {
-          drawCard(null);
-        }
-
-        body.querySelector('#btn-dl-vip-png')?.addEventListener('click', () => {
-          haptic(12);
-          try {
-            const a = document.createElement('a');
-            a.download = `7heavenly-vip-${(user.username || 'member').replace(/[^a-z0-9]/gi, '_')}.png`;
-            a.href = cv.toDataURL('image/png');
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            showToast('Kartu VIP PNG berhasil diunduh!');
-          } catch {
-            showToast('Gagal ekspor PNG. Gunakan screenshot layar.');
-          }
-        });
-
-        body.querySelector('#btn-copy-vip-txt')?.addEventListener('click', () => {
-          const cardTxt = `🪪 7HEAVENLY MEMBER ID
-👤 ${user.username}${user.titleBadge ? ` [${user.titleBadge}]` : ''}
-⚡ Lv.${rk.level} (${rk.tier}) · ${st.xp} XP
-🎬 ${st.epsWatched} Episode · 🔥 Streak ${streak.count} Hari`;
-          if (navigator.clipboard) navigator.clipboard.writeText(cardTxt).then(() => showToast('Teks ID Card disalin!')).catch(() => showToast(cardTxt));
-          else showToast(cardTxt);
-        });
-      },
-    });
-  }
-
-  function getServerPref(kind, seriesKey) {
-    const map = loadJSON(KEYS.serverPrefs, {});
-    return map[`${kind}:${seriesKey}`] || '';
-  }
-  function setServerPref(kind, seriesKey, srvName) {
-    if (!kind || !seriesKey || !srvName) return;
-    const map = loadJSON(KEYS.serverPrefs, {});
-    map[`${kind}:${seriesKey}`] = srvName;
-    saveJSON(KEYS.serverPrefs, map);
-  }
-
-  function getEpReactions(epKey) {
-    const all = loadJSON(KEYS.reactions, {});
-    return all[epKey] || { fire: 12, cry: 4, mind: 7, laugh: 5, userPick: '' };
-  }
-  function toggleEpReaction(epKey, type) {
-    const all = loadJSON(KEYS.reactions, {});
-    const cur = all[epKey] || { fire: 12, cry: 4, mind: 7, laugh: 5, userPick: '' };
-    const prevPick = cur.userPick || '';
-    if (cur.userPick === type) {
-      cur[type] = Math.max(0, (cur[type] || 1) - 1);
-      cur.userPick = '';
+    const params = new URLSearchParams();
+    params.set('select', 'id,source_key,external_id,media_type,source,title,release_year,genre,rating,synopsis,poster_url,stream_url');
+    if (/^\d+$/.test(cleanKey)) {
+      params.set('or', `(id.eq.${cleanKey},source_key.eq.${encodeURIComponent(cleanKey)},external_id.eq.${encodeURIComponent(cleanKey)})`);
     } else {
-      if (cur.userPick && cur[cur.userPick] > 0) cur[cur.userPick] -= 1;
-      cur[type] = (cur[type] || 0) + 1;
-      cur.userPick = type;
+      params.set('or', `(source_key.eq.${encodeURIComponent(cleanKey)},external_id.eq.${encodeURIComponent(cleanKey)},title.ilike.${encodeURIComponent(`*${cleanKey}*`)})`);
     }
-    all[epKey] = cur;
-    saveJSON(KEYS.reactions, all);
-    pushReactionDeltaToCloud(epKey, prevPick, cur.userPick);
-    return cur;
-  }
+    params.set('limit', '1');
 
-  function getDailyStreak() {
-    return loadJSON(KEYS.streak, { count: 1, lastDay: '', best: 1 });
-  }
-  function recordDailyStreak() {
-    const today = new Date().toISOString().slice(0, 10);
-    const s = getDailyStreak();
-    if (s.lastDay === today) return s;
-    const yest = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-    const nextCount = s.lastDay === yest ? (Number(s.count) || 1) + 1 : 1;
-    const next = { count: nextCount, lastDay: today, best: Math.max(Number(s.best) || 1, nextCount) };
-    saveJSON(KEYS.streak, next);
-    return next;
-  }
-
-  function getUnlockedBadges() {
-    const st = getStats();
-    const favs = getFavorites();
-    const streak = getDailyStreak();
-    const hr = new Date().getHours();
-    const badges = [
-      { id: 'newcomer', icon: '🌱', title: 'Pendatang Baru', desc: 'Bergabung di 7HEAVENLY', unlocked: true },
-      { id: 'marathon', icon: '🔥', title: 'Marathoner', desc: 'Tonton minimal 5 episode', unlocked: (st.epsWatched || 0) >= 5 },
-      { id: 'cultivator', icon: '⚡', title: 'Kultivator Sejati', desc: 'Kumpulkan 300+ XP', unlocked: (st.xp || 0) >= 300 },
-      { id: 'collector', icon: '🔖', title: 'Kolektor', desc: 'Simpan 3+ judul ke Favorit', unlocked: favs.length >= 3 },
-      { id: 'nightowl', icon: '🦉', title: 'Kelelawar Malam', desc: 'Aktif nonton lewat tengah malam', unlocked: hr >= 0 && hr <= 4 || (st.xp || 0) >= 500 },
-      { id: 'streaker', icon: '📆', title: 'Setia Harian', desc: 'Streak nonton 2+ hari', unlocked: (streak.best || 1) >= 2 },
-    ];
-    return badges;
-  }
-
-  function getSearchHistory() {
-    const arr = loadJSON(KEYS.searchHist, []);
-    return Array.isArray(arr) ? arr : [];
-  }
-  function pushSearchHistory(q) {
-    const clean = String(q || '').trim();
-    if (!clean) return;
-    const next = [clean, ...getSearchHistory().filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 8);
-    saveJSON(KEYS.searchHist, next);
-  }
-
-  function getFavorites() { return loadJSON(KEYS.favorites, []); }
-  function isFavorited(kind, key) { return getFavorites().some((f) => f.kind === kind && f.key === key); }
-  function toggleFavorite(item) {
-    if (!getSession()) {
-      showToast('Masuk akun dulu untuk menyimpan Favorit.');
-      openAuthModal('login');
-      return false;
-    }
-    let list = getFavorites();
-    if (list.some((f) => f.kind === item.kind && f.key === item.key)) {
-      saveJSON(KEYS.favorites, list.filter((f) => !(f.kind === item.kind && f.key === item.key)));
-      showToast('Dihapus dari Favorit.');
-      return false;
-    }
-    list.unshift({ ...item, savedAt: Date.now() });
-    saveJSON(KEYS.favorites, list.slice(0, 60));
-    syncUserToCloud();
-    showToast('Ditambahkan ke Favorit.');
-    return true;
-  }
-
-  function getHistory() { return loadJSON(KEYS.history, []); }
-  function recordHistory(entry) {
-    let list = getHistory().filter((h) => !(h.kind === entry.kind && h.seriesKey === entry.seriesKey));
-    list.unshift({ ...entry, watchedAt: Date.now() });
-    saveJSON(KEYS.history, list.slice(0, 30));
-    syncUserToCloud();
-  }
-  function removeHistory(kind, seriesKey) {
-    saveJSON(KEYS.history, getHistory().filter((h) => !(h.kind === kind && h.seriesKey === seriesKey)));
-  }
-
-  function getComments(epKey) {
-    const all = loadJSON(KEYS.comments, {});
-    return Array.isArray(all[epKey]) ? all[epKey] : [];
-  }
-  function isSpoilerText(txt) {
-    return /\b(spoiler|mati|tewas|dibunuh|ending|khianat|bocoran)\b/i.test(String(txt || ''));
-  }
-
-  function addComment(epKey, text, forceSpoiler = false) {
-    const user = getSession();
-    if (!user) { openAuthModal('login'); return false; }
-    const rk = getRank(getStats().xp);
-    const all = loadJSON(KEYS.comments, {});
-    const list = Array.isArray(all[epKey]) ? all[epKey] : [];
-    const newCommentObj = {
-      id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-      user: user.username,
-      avatar: user.avatar || '',
-      accent: user.accent || '#7C3AED',
-      avatarFrame: user.avatarFrame || 'vortex',
-      nameStyle: user.nameStyle || 'default',
-      titleBadge: user.titleBadge || '',
-      level: rk.level,
-      grade: rk.grade,
-      ring: rk.ring,
-      likes: 0,
-      liked: false,
-      spoiler: Boolean(forceSpoiler || isSpoilerText(text)),
-      text,
-      createdAt: Date.now(),
-    };
-    list.unshift(newCommentObj);
-    all[epKey] = list.slice(0, 60);
-    saveJSON(KEYS.comments, all);
-    pushCommentToCloud(epKey, newCommentObj);
-    return newCommentObj;
-  }
-  function toggleCommentLike(epKey, cid) {
-    const all = loadJSON(KEYS.comments, {});
-    const list = Array.isArray(all[epKey]) ? all[epKey] : [];
-    const target = list.find((c) => c.id === cid);
-    if (!target) return;
-    target.liked = !target.liked;
-    target.likes = Math.max(0, (target.likes || 0) + (target.liked ? 1 : -1));
-    all[epKey] = list;
-    saveJSON(KEYS.comments, all);
-  }
-
-  // ==================== 3. PROACTIVE POSTER ENGINE ====================
-  const posterCache = loadJSON(KEYS.posters, {});
-  const pendingPosters = new Map();
-
-  function savePosterCache(k, url) {
-    posterCache[k] = url;
-    const ks = Object.keys(posterCache);
-    if (ks.length > 260) delete posterCache[ks[0]];
-    saveJSON(KEYS.posters, posterCache);
-  }
-
-  function isBlockedHost(url) { return /animexin\.dev/i.test(String(url || '')); }
-
-  function fallbackPosterSVG(label) {
-    const safe = encodeURIComponent(String(label || '7HEAVENLY').slice(0, 20));
-    return `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'><rect width='300' height='450' fill='%2314111D'/><rect x='20' y='20' width='260' height='410' rx='12' fill='none' stroke='%236D28D9' stroke-opacity='0.35'/><text x='150' y='196' fill='%23C4B5FD' font-family='sans-serif' font-weight='800' font-size='28' text-anchor='middle'>7H</text><text x='150' y='254' fill='%23EEEEEE' font-family='sans-serif' font-weight='600' font-size='13' text-anchor='middle'>${safe}</text></svg>`;
-  }
-
-  function getSearchVariants(rawTitle) {
-    const norm = String(rawTitle || '').replace(/[’‘`]/g, "'").replace(/Subtitle.*$/i, '').trim();
-    const out = [];
-    const bracket = norm.match(/\[([^\]]+)\]/);
-    const clean = norm
-      .replace(/\[[^\]]*\]/g, '')
-      .replace(/\([^)]*\)/g, '')
-      .replace(/Season\s*\d+/i, '')
-      .replace(/\bS\d+\b/i, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (clean) out.push(clean);
-    if (bracket && bracket[1] && bracket[1].length > 2 && !/^\d+$/.test(bracket[1])) {
-      out.push(bracket[1].replace(/Season\s*\d+/i, '').trim());
-    }
-    if (!out.length && norm) out.push(norm);
-    return [...new Set(out)];
-  }
-
-  function getPosterSrc(rawUrl, title) {
-    const key = String(title || '').toLowerCase().trim();
-    if (posterCache[key]) return posterCache[key];
-    if (rawUrl && !isBlockedHost(rawUrl)) return rawUrl;
-    return fallbackPosterSVG(title);
-  }
-
-  async function fetchKitsuCover(title) {
-    for (const q of getSearchVariants(title)) {
-      try {
-        const r = await fetch(`https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(q)}&page[limit]=1`, {
-          headers: { Accept: 'application/vnd.api+json' },
-        });
-        if (!r.ok) continue;
-        const j = await r.json();
-        const imgs = j?.data?.[0]?.attributes?.posterImage;
-        const url = imgs?.large || imgs?.medium || imgs?.original || null;
-        if (url) return url;
-      } catch {}
-    }
+    const url = `${SUPABASE_CONFIG.url.replace(/\/+$/, '')}/rest/v1/${SUPABASE_CONFIG.table}?${params.toString()}`;
+    const res = await fetch(url, {
+      headers: {
+        apikey: SUPABASE_CONFIG.anonKey,
+        Authorization: `Bearer ${SUPABASE_CONFIG.anonKey}`,
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) throw new Error(`Supabase HTTP ${res.status}`);
+    const rows = await res.json();
+    if (Array.isArray(rows) && rows.length) return normalizeCatalogRow(rows[0]);
     return null;
   }
 
-  async function fetchAniListBatch(titles) {
-    const list = titles.slice(0, 10);
-    if (!list.length) return {};
-    const fields = list.map((t, i) => {
-      const q = (getSearchVariants(t)[0] || t).replace(/["\\]/g, '');
-      return `m${i}: Media(search: "${q}", type: ANIME) { coverImage { extraLarge large } }`;
-    });
+  async function hydrateCatalogIndexFromSupabase() {
+    if (!isSupabaseConfigured()) return [];
     try {
-      const r = await fetch('https://graphql.anilist.co', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ query: `query { ${fields.join(' ')} }` }),
-      });
-      if (!r.ok) return {};
-      const j = await r.json();
-      const map = {};
-      list.forEach((t, i) => {
-        const img = j?.data?.[`m${i}`]?.coverImage?.extraLarge || j?.data?.[`m${i}`]?.coverImage?.large || null;
-        if (img) map[t.toLowerCase().trim()] = img;
-      });
-      return map;
-    } catch { return {}; }
-  }
-
-  function applyPosterToDOM(titleKey, url) {
-    document.querySelectorAll('img[data-poster-key]').forEach((img) => {
-      if (img.dataset.posterKey === titleKey && img.src !== url) img.src = url;
-    });
-  }
-
-  async function hydratePosters(titles) {
-    const unique = [...new Set(titles.filter(Boolean).map((t) => String(t).trim()))];
-    const missing = unique.filter((t) => !posterCache[t.toLowerCase()]);
-    if (!missing.length) return;
-
-    for (let i = 0; i < missing.length; i += 10) {
-      const batch = await fetchAniListBatch(missing.slice(i, i + 10));
-      Object.entries(batch).forEach(([k, url]) => {
-        savePosterCache(k, url);
-        applyPosterToDOM(k, url);
-      });
-    }
-
-    const left = missing.filter((t) => !posterCache[t.toLowerCase()]);
-    for (let i = 0; i < left.length; i += 4) {
-      await Promise.all(left.slice(i, i + 4).map(async (t) => {
-        const url = await fetchKitsuCover(t);
-        if (url) {
-          const k = t.toLowerCase();
-          savePosterCache(k, url);
-          applyPosterToDOM(k, url);
-        }
-      }));
-    }
-  }
-
-  window.rescuePoster = async function (imgEl, title) {
-    if (!imgEl || imgEl.dataset.rescued === 'done') return;
-    const key = String(title || '').toLowerCase().trim();
-    if ((imgEl.dataset.rescued || '0') === '0') {
-      imgEl.dataset.rescued = '1';
-      if (posterCache[key]) { imgEl.src = posterCache[key]; return; }
-      if (!pendingPosters.has(key)) {
-        pendingPosters.set(key, fetchKitsuCover(title).finally(() => pendingPosters.delete(key)));
+      const [anRows, dhRows, mvRows] = await Promise.allSettled([
+        supabaseSelect({ mediaType: 'anime', orderBy: 'rating.desc.nullslast,id.desc', limit: 15, cacheKey: 'idx_anime' }),
+        supabaseSelect({ mediaType: 'donghua', orderBy: 'rating.desc.nullslast,id.desc', limit: 15, cacheKey: 'idx_donghua' }),
+        supabaseSelect({ mediaType: 'movie', orderBy: 'rating.desc.nullslast,id.desc', limit: 15, cacheKey: 'idx_movie' }),
+      ]);
+      const combined = [
+        ...(anRows.status === 'fulfilled' ? anRows.value : []),
+        ...(dhRows.status === 'fulfilled' ? dhRows.value : []),
+        ...(mvRows.status === 'fulfilled' ? mvRows.value : []),
+      ];
+      if (combined.length) {
+        CATALOG_INDEX = combined;
       }
-      const cover = await pendingPosters.get(key);
-      if (cover) { savePosterCache(key, cover); imgEl.src = cover; return; }
-    }
-    imgEl.dataset.rescued = 'done';
-    imgEl.src = fallbackPosterSVG(title);
-  };
-
-  // ==================== 4. HELPERS & UI UTILITIES ====================
-  const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  let activeVT = null;
-  let heroTimer = null;
-  let watchTimer = null;
-  let activeHls = null;
-  let activeRoomUnsub = null;
-  let sleepTimeout = null;
-  let sleepMins = 0;
-  let autoNextTimer = null;
-  let danmakuBootTimer = null;
-  let danmakuLoopTimer = null;
-
-  function stopWatchTimer() {
-    if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
-  }
-
-  function stopSleepTimer() {
-    if (sleepTimeout) { clearTimeout(sleepTimeout); sleepTimeout = null; }
-    sleepMins = 0;
-  }
-
-  function stopAutoNextTimer() {
-    if (autoNextTimer) { clearInterval(autoNextTimer); autoNextTimer = null; }
-  }
-
-  function stopDanmakuBoot() {
-    if (danmakuBootTimer) { clearTimeout(danmakuBootTimer); danmakuBootTimer = null; }
-    if (danmakuLoopTimer) { clearInterval(danmakuLoopTimer); danmakuLoopTimer = null; }
-  }
-
-  function stopRoomListener() {
-    if (typeof activeRoomUnsub === 'function') {
-      try { activeRoomUnsub(); } catch {}
-    }
-    activeRoomUnsub = null;
-  }
-
-  function destroyHls() {
-    if (activeHls) {
-      try { activeHls.destroy(); } catch {}
-      activeHls = null;
+      return CATALOG_INDEX;
+    } catch {
+      return CATALOG_INDEX;
     }
   }
 
-  // === WATCH QUEUE (ANTREAN TONTONAN) ===
-  function getWatchQueue() {
-    const q = loadJSON(KEYS.queue, []);
-    return Array.isArray(q) ? q : [];
-  }
-  function isInWatchQueue(kind, key) {
-    return getWatchQueue().some((x) => String(x.kind) === String(kind) && String(x.key) === String(key));
-  }
-  function toggleWatchQueue(item) {
-    let list = getWatchQueue();
-    const exists = list.some((x) => String(x.kind) === String(item.kind) && String(x.key) === String(item.key));
-    if (exists) {
-      list = list.filter((x) => !(String(x.kind) === String(item.kind) && String(x.key) === String(item.key)));
-      saveJSON(KEYS.queue, list);
-      syncUserToCloud();
-      showToast('Dihapus dari Antrean.');
-      return false;
-    }
-    list.push({ ...item, queuedAt: Date.now() });
-    saveJSON(KEYS.queue, list.slice(-40));
-    syncUserToCloud();
-    showToast(`Ditambahkan ke Antrean (${list.length})`);
-    return true;
-  }
-  function removeWatchQueueItem(kind, key) {
-    const next = getWatchQueue().filter((x) => !(String(x.kind) === String(kind) && String(x.key) === String(key)));
-    saveJSON(KEYS.queue, next);
-    syncUserToCloud();
-  }
 
-  // === ADAPTIVE AMBIENT COLOR EXTRACTOR ===
-  function hashTitleToAmbientRGB(seed) {
-    const palette = [
-      '124, 58, 237',  // Royal Violet
-      '217, 70, 239',  // Fuchsia Neon
-      '14, 165, 233',  // Ocean Cyan
-      '239, 68, 68',   // Crimson Cinema
-      '245, 158, 11',  // Warm Amber
-      '16, 185, 129',  // Emerald Glow
-      '99, 102, 241',  // Indigo Aura
-    ];
-    let h = 0;
-    const str = String(seed || '7HEAVENLY');
-    for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
-    return palette[Math.abs(h) % palette.length];
-  }
-
-  function applyAmbientColorFromPoster(imgUrl, seedTitle = '') {
-    const fallbackRgb = hashTitleToAmbientRGB(seedTitle || imgUrl);
-    document.documentElement.style.setProperty('--7h-ambient-rgb', fallbackRgb);
-    if (!imgUrl || String(imgUrl).startsWith('data:')) return;
-    try {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        try {
-          const cv = document.createElement('canvas');
-          cv.width = 10;
-          cv.height = 10;
-          const ctx = cv.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(img, 0, 0, 10, 10);
-          const data = ctx.getImageData(0, 0, 10, 10).data;
-          let r = 0, g = 0, b = 0, count = 0;
-          for (let i = 0; i < data.length; i += 4) {
-            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-            if (lum > 35 && lum < 225) {
-              r += data[i]; g += data[i + 1]; b += data[i + 2]; count++;
-            }
-          }
-          if (count > 0) {
-            const ar = Math.min(240, Math.round(r / count * 1.15));
-            const ag = Math.min(240, Math.round(g / count * 1.15));
-            const ab = Math.min(240, Math.round(b / count * 1.15));
-            document.documentElement.style.setProperty('--7h-ambient-rgb', `${ar}, ${ag}, ${ab}`);
-          }
-        } catch {}
-      };
-      img.src = imgUrl;
-    } catch {}
-  }
-
-  // === MOBILE BOTTOM SHEET ENGINE ===
-  function closeBottomSheet() {
-    const bd = document.getElementById('7h-sheet-backdrop');
-    if (bd) bd.classList.remove('open');
-  }
-
-  function openBottomSheet({ title = '', subtitle = '', html = '', onMount = null }) {
-    let bd = document.getElementById('7h-sheet-backdrop');
-    if (!bd) {
-      bd = document.createElement('div');
-      bd.id = '7h-sheet-backdrop';
-      bd.innerHTML = `<div id="7h-sheet-panel" role="dialog" aria-modal="true"></div>`;
-      bd.addEventListener('click', (e) => { if (e.target === bd) closeBottomSheet(); });
-      document.body.appendChild(bd);
-    }
-    const panel = document.getElementById('7h-sheet-panel');
-    panel.innerHTML = `
-      <div id="7h-sheet-handle" class="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3 cursor-grab"></div>
-      <div class="flex items-start justify-between gap-3 mb-3.5">
-        <div class="min-w-0">
-          <h3 class="text-base font-bold text-white truncate">${esc(title)}</h3>
-          ${subtitle ? `<p class="text-xs text-[#A6A0B8] mt-0.5 truncate">${esc(subtitle)}</p>` : ''}
-        </div>
-        <button type="button" id="7h-sheet-close" aria-label="Tutup" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-[#A6A0B8] hover:text-white shrink-0">✕</button>
-      </div>
-      <div id="7h-sheet-body">${html}</div>
-    `;
-    document.getElementById('7h-sheet-close').addEventListener('click', closeBottomSheet);
-
-    // Touch swipe-down to dismiss
-    let sy = 0;
-    const handle = document.getElementById('7h-sheet-handle');
-    panel.ontouchstart = (e) => { if (panel.scrollTop <= 0) sy = e.touches[0].clientY; else sy = 0; };
-    panel.ontouchend = (e) => {
-      if (sy && e.changedTouches[0].clientY - sy > 70) closeBottomSheet();
-      sy = 0;
-    };
-    if (handle) handle.onclick = closeBottomSheet;
-
-    requestAnimationFrame(() => bd.classList.add('open'));
-    icons();
-    if (typeof onMount === 'function') onMount(document.getElementById('7h-sheet-body'));
-  }
-
-  function openQueueSheet() {
-    const q = getWatchQueue();
-    openBottomSheet({
-      title: `Antrean Tontonan (${q.length})`,
-      subtitle: 'Tonton berurutan atau kelola daftar antrean kamu',
-      html: q.length ? `
-        <div class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5">
-          ${q.map((item, i) => `
-            <div class="p-2.5 rounded-xl bg-[#09080D] border border-white/10 flex items-center justify-between gap-3">
-              <button type="button" data-qplay-idx="${i}" class="flex items-center gap-3 min-w-0 flex-1 text-left">
-                <img src="${esc(getPosterSrc(item.poster, item.title))}" alt="" referrerpolicy="no-referrer" class="w-10 h-14 rounded-md object-cover bg-[#1B1728] shrink-0" />
-                <div class="min-w-0">
-                  <div class="text-xs font-bold text-white truncate">${esc(item.title)}</div>
-                  <div class="text-[10px] font-mono-code text-purple-300 uppercase mt-0.5">#${i + 1} · ${esc(item.kind)}</div>
-                </div>
-              </button>
-              <button type="button" data-qdel-k="${esc(item.kind)}" data-qdel-id="${esc(item.key)}" aria-label="Hapus" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-rose-500/20 text-[#A6A0B8] hover:text-rose-300 flex items-center justify-center shrink-0">✕</button>
-            </div>
-          `).join('')}
-        </div>
-        <div class="pt-3 flex justify-between items-center border-t border-white/10 mt-3">
-          <button type="button" id="q-clear-all" class="text-xs text-rose-400 hover:text-rose-300">Kosongkan Antrean</button>
-          <button type="button" id="q-play-first" class="btn-primary !min-h-[36px] !py-1 !px-4 !text-xs">▶ Putar #1</button>
-        </div>
-      ` : `<div class="p-5 text-center text-xs text-[#A6A0B8] rounded-xl bg-[#09080D] border border-white/10">Antrean kosong. Klik ikon <strong class="text-white">+</strong> pada poster mana pun untuk menambahkan ke antrean.</div>`,
-      onMount: (body) => {
-        const launchItem = (it) => {
-          closeBottomSheet();
-          if (it.kind === 'anime-query') openAnimeByQuery(it.key);
-          else openDetail(it.kind, it.key, it.title);
-        };
-        body.querySelectorAll('[data-qplay-idx]').forEach((b) => {
-          b.addEventListener('click', () => {
-            const it = q[parseInt(b.dataset.qplayIdx, 10)];
-            if (it) launchItem(it);
-          });
-        });
-        body.querySelectorAll('[data-qdel-k]').forEach((b) => {
-          b.addEventListener('click', () => {
-            removeWatchQueueItem(b.dataset.qdelK, b.dataset.qdelId);
-            openQueueSheet();
-          });
-        });
-        body.querySelector('#q-clear-all')?.addEventListener('click', () => {
-          saveJSON(KEYS.queue, []);
-          syncUserToCloud();
-          showToast('Antrean dikosongkan.');
-          closeBottomSheet();
-        });
-        body.querySelector('#q-play-first')?.addEventListener('click', () => {
-          if (q[0]) launchItem(q[0]);
-        });
-      },
-    });
-  }
-
-  // === FLOATING MINI-PLAYER (IN-APP PiP) ===
-  let miniPlayerState = null;
-
-  function closeMiniPlayer() {
-    const el = document.getElementById('7h-mini-player');
-    if (el) el.remove();
-    document.body.classList.remove('mini-player-active');
-    miniPlayerState = null;
-  }
-
-  function launchMiniPlayer(watchSnap, srv) {
-    if (!watchSnap || !srv || !srv.url) {
-      showToast('Stream belum siap untuk mode Mini-Player.');
-      return;
-    }
-    haptic(12);
-    closeMiniPlayer();
-    miniPlayerState = { watchSnap: { ...watchSnap }, srv: { ...srv } };
-    const box = document.createElement('div');
-    box.id = '7h-mini-player';
-    box.innerHTML = `
-      <div id="mini-drag-bar" class="mini-drag-bar px-3 py-1.5 bg-[#1B1728] border-b border-white/10 flex items-center justify-between gap-2">
-        <span class="text-[10px] font-mono-code text-purple-300 truncate">⠿ GESER MINI-PLAYER</span>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" id="mini-expand-btn" title="Kembali ke layar penuh" class="px-2 py-0.5 rounded bg-[#6D28D9] hover:bg-[#7C3AED] text-[10px] font-semibold text-white">Buka</button>
-          <button type="button" id="mini-close-btn" aria-label="Tutup mini player" class="w-5 h-5 rounded bg-white/10 hover:bg-rose-500/30 text-[10px] text-white flex items-center justify-center">✕</button>
-        </div>
-      </div>
-      <div class="aspect-video w-full bg-black relative">
-        <iframe src="${esc(srv.url)}" title="${esc(watchSnap.seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="no-referrer"></iframe>
-      </div>
-      <div class="px-3 py-2 bg-[#13111C] flex items-center justify-between gap-2">
-        <div class="text-xs font-bold text-white truncate">${esc(watchSnap.seriesTitle)}</div>
-        <div class="text-[10px] font-mono-code text-purple-300 shrink-0">${esc(watchSnap.epLabel || 'Mini')}</div>
-      </div>
-    `;
-    document.body.appendChild(box);
-    document.body.classList.add('mini-player-active');
-
-    // Drag & Snap-to-Corner Physics
-    const handle = document.getElementById('mini-drag-bar');
-    let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
-    const onStart = (cx, cy) => {
-      const rect = box.getBoundingClientRect();
-      dragging = true;
-      startX = cx; startY = cy;
-      origLeft = rect.left; origTop = rect.top;
-      box.style.right = 'auto';
-      box.style.bottom = 'auto';
-      box.style.left = `${origLeft}px`;
-      box.style.top = `${origTop}px`;
-      box.classList.add('is-dragging');
-    };
-    const onMove = (cx, cy) => {
-      if (!dragging) return;
-      const nx = Math.max(8, Math.min(window.innerWidth - box.offsetWidth - 8, origLeft + (cx - startX)));
-      const ny = Math.max(56, Math.min(window.innerHeight - box.offsetHeight - 16, origTop + (cy - startY)));
-      box.style.left = `${nx}px`;
-      box.style.top = `${ny}px`;
-    };
-    const onEnd = () => {
-      if (!dragging) return;
-      dragging = false;
-      box.classList.remove('is-dragging');
-      const rect = box.getBoundingClientRect();
-      const snapLeft = rect.left + rect.width / 2 < window.innerWidth / 2 ? 12 : window.innerWidth - rect.width - 12;
-      box.style.left = `${Math.max(8, snapLeft)}px`;
-    };
-
-    handle.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button')) return;
-      handle.setPointerCapture(e.pointerId);
-      onStart(e.clientX, e.clientY);
-    });
-    handle.addEventListener('pointermove', (e) => onMove(e.clientX, e.clientY));
-    handle.addEventListener('pointerup', onEnd);
-    handle.addEventListener('pointercancel', onEnd);
-
-    document.getElementById('mini-expand-btn').addEventListener('click', () => {
-      const snap = miniPlayerState?.watchSnap;
-      closeMiniPlayer();
-      if (snap) openWatch(snap);
-    });
-    document.getElementById('mini-close-btn').addEventListener('click', closeMiniPlayer);
-    showToast('Mini-Player aktif! Seret bar atas untuk pindah posisi.');
-    navigate('home');
-  }
-
-  function formatDuration(sec) {
-    const s = Math.max(0, Math.floor(Number(sec) || 0));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-  }
-
-  function formatRelativeTime(ts, fallback = '') {
-    if (!ts || !Number.isFinite(Number(ts))) return fallback || 'Baru saja';
-    const diff = Math.max(0, Math.floor((Date.now() - Number(ts)) / 1000));
-    if (diff < 45) return 'Baru saja';
-    const mins = Math.floor(diff / 60);
-    if (mins < 60) return `${mins} mnt lalu`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs} jam lalu`;
-    const days = Math.floor(hrs / 24);
-    if (days < 30) return `${days} hr lalu`;
-    const mos = Math.floor(days / 30);
-    if (mos < 12) return `${mos} bln lalu`;
-    return `${Math.floor(mos / 12)} thn lalu`;
-  }
-
-  function formatWatchDate(ts) {
-    if (!ts) return 'Baru saja';
-    const d = new Date(ts);
-    const now = new Date();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    const sameDay = d.toDateString() === now.toDateString();
-    if (sameDay) return `Hari ini · ${hh}:${mm}`;
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mon = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][d.getMonth()];
-    return `${dd} ${mon} ${d.getFullYear()} · ${hh}:${mm}`;
-  }
-
-  function icons() { if (window.lucide) window.lucide.createIcons(); }
-  function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-  function escAttr(s) { return esc(s).replace(/'/g, '&#39;'); }
-
-  function cleanDonghuaTitle(raw) {
-    return String(raw || '')
-      .replace(/\s+Episode\s+\d+.*$/i, '')
-      .replace(/\s+Indonesia,\s*English\s*Sub.*$/i, '')
-      .replace(/\s+Subtitle.*$/i, '')
-      .replace(/\s+Sub\s*Indo.*$/i, '')
-      .trim();
-  }
-
-  function extractEpNum(rawTitle, epStr) {
-    const m1 = String(epStr || '').match(/\d+/);
-    if (m1) return parseInt(m1[0], 10);
-    const m2 = String(rawTitle || '').match(/Episode\s+(\d+)/i);
-    return m2 ? parseInt(m2[1], 10) : null;
-  }
-
-  function extractIndoSynopsis(text) {
-    const raw = String(text || '').trim();
-    if (!raw) return 'Sinopsis belum tersedia.';
-    const idx = raw.search(/\bIndonesia\b/i);
-    return idx !== -1 && raw.length - idx > 40 ? raw.slice(idx + 9).replace(/^[:\s-]+/, '').trim() : raw;
-  }
-
-  function pickSubIndoServer(servers) {
-    if (!Array.isArray(servers) || !servers.length) return 0;
-    const idx = servers.findIndex((s) => /indo|hls/i.test(s.name || ''));
-    return idx >= 0 ? idx : 0;
-  }
-
-  let toastT = null;
-  function showToast(msg) {
-    const el = document.getElementById('toast');
-    document.getElementById('toast-msg').textContent = msg;
-    el.classList.add('show');
-    clearTimeout(toastT);
-    toastT = setTimeout(() => el.classList.remove('show'), 2400);
-  }
-
-  function runVT(fn) {
-    if (!document.startViewTransition || reducedMotion) { fn(); return; }
-    if (activeVT && typeof activeVT.skipTransition === 'function') { try { activeVT.skipTransition(); } catch {} }
-    try {
-      activeVT = document.startViewTransition(() => { fn(); });
-      activeVT.finished.finally(() => { activeVT = null; });
-    } catch { activeVT = null; fn(); }
-  }
-
-  function animateReveal(selector = '.reveal-item') {
-    if (reducedMotion || !window.gsap || !window.ScrollTrigger) return;
-    gsap.registerPlugin(ScrollTrigger);
-    ScrollTrigger.getAll().forEach((t) => t.kill());
-    const els = document.querySelectorAll(selector);
-    if (!els.length) return;
-    ScrollTrigger.batch(els, {
-      start: 'top 94%',
-      once: true,
-      onEnter: (batch) => {
-        gsap.fromTo(batch, { y: 14 }, { y: 0, duration: 0.42, stagger: 0.03, ease: 'power2.out', clearProps: 'transform' });
-      },
-    });
-    ScrollTrigger.refresh();
-  }
-
-  function skeletons(n = 8) {
-    return Array.from({ length: n }).map(() => `
-      <div class="rounded-lg bg-[#14111D] border border-white/10 overflow-hidden">
-        <div class="aspect-[2/3] skeleton"></div>
-        <div class="p-3 space-y-2">
-          <div class="h-3.5 w-4/5 rounded skeleton"></div>
-          <div class="h-3 w-1/2 rounded skeleton"></div>
-        </div>
-      </div>
-    `).join('');
-  }
-
-  function renderPosterCard({ kind, key, title, poster, badgeLeft = '', badgeRight = '', meta = '', rating = '' }) {
-    const src = getPosterSrc(poster, title);
-    const queued = isInWatchQueue(kind, key);
-    return `
-      <article role="link" tabindex="0" data-card-kind="${esc(kind)}" data-card-key="${esc(key)}" data-card-title="${esc(title)}" class="poster-card reveal-item relative">
-        <div class="aspect-[2/3] w-full bg-[#1B1728] relative overflow-hidden">
-          <img src="${esc(src)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" class="poster-img blur-up-img" onload="this.classList.add('is-loaded')" onerror="this.classList.add('is-loaded');window.rescuePoster(this,'${escAttr(title)}')" />
-          ${badgeLeft ? `<span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 border border-white/10 font-mono-code text-[10px] font-medium text-[#EEEEEE]">${esc(badgeLeft)}</span>` : ''}
-          ${badgeRight ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-[#6D28D9]/90 font-mono-code text-[9px] font-semibold text-white uppercase">${esc(badgeRight)}</span>` : ''}
-          <button type="button" aria-label="Tambah ke Antrean" title="Tambah ke Antrean" data-q-add-k="${esc(kind)}" data-q-add-id="${esc(key)}" data-q-add-t="${esc(title)}" data-q-add-p="${esc(poster || '')}" class="card-q-btn ${queued ? 'is-queued' : ''}">${queued ? '✓' : '+'}</button>
-        </div>
-        <div class="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-1.5">
-          <h3 class="text-xs sm:text-sm font-semibold text-[#EEEEEE] line-clamp-2 leading-snug">${esc(title)}</h3>
-          <div class="flex items-center justify-between gap-2 font-mono-code text-[10px] text-[#A6A0B8]">
-            <span class="truncate">${esc(meta)}</span>
-            ${rating ? `<span class="text-[#E5C07B] shrink-0">★ ${esc(rating)}</span>` : ''}
-          </div>
-        </div>
-      </article>
-    `;
-  }
-
-  function wireCards(container) {
-    container.querySelectorAll('img.blur-up-img').forEach((im) => {
-      if (im.complete) im.classList.add('is-loaded');
-    });
-    container.querySelectorAll('[data-q-add-k]').forEach((qbtn) => {
-      qbtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        const added = toggleWatchQueue({
-          kind: qbtn.dataset.qAddK,
-          key: qbtn.dataset.qAddId,
-          title: qbtn.dataset.qAddT,
-          poster: qbtn.dataset.qAddP || '',
-        });
-        qbtn.classList.toggle('is-queued', added);
-        qbtn.textContent = added ? '✓' : '+';
-        const qCountBadge = document.getElementById('home-queue-count');
-        if (qCountBadge) qCountBadge.textContent = getWatchQueue().length ? `(${getWatchQueue().length})` : '';
-      });
-    });
-    container.querySelectorAll('[data-card-kind]').forEach((card) => {
-      const openCard = () => {
-        const img = card.querySelector('img');
-        if (img && !reducedMotion) {
-          document.querySelectorAll('.vt-shared-poster').forEach((el) => { el.style.viewTransitionName = ''; el.classList.remove('vt-shared-poster'); });
-          img.style.viewTransitionName = 'active-poster-hero';
-          img.classList.add('vt-shared-poster');
-        }
-        const kind = card.dataset.cardKind;
-        const key = card.dataset.cardKey;
-        const title = card.dataset.cardTitle;
-        if (kind === 'anime-query') openAnimeByQuery(key);
-        else openDetail(kind, key, title);
-      };
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('.card-q-btn')) return;
-        openCard();
-      });
-      card.addEventListener('keydown', (e) => {
-        if (e.target.closest('.card-q-btn')) return;
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openCard();
-        }
-      });
-    });
-  }
-
-  // ==================== 5. STATE & ROUTING ====================
-  const state = {
-    route: 'home',
-    donghuaPage: 1,
-    filmPage: 1,
-    filmTab: 'trending',
-    filmGenreId: 0,
-    seriesPage: 1,
-    seriesTab: 'trending',
-    animeSort: 'pop',
-    selectedGenre: 'Action',
-    searchQuery: '',
-    searchFilter: 'all',
-    heroSlides: [],
-    heroIdx: 0,
-    latestDonghua: [],
-    scheduleDay: 'monday',
-    roomId: '',
-    autoNext: loadJSON('7h_v3_autonext', true),
-    lightsOff: false,
-    screenLock: false,
-    detail: null,
-    watch: null,
-  };
-
-  function closeMobileSidebar() {
-    document.getElementById('sidebar').classList.remove('open');
-    document.getElementById('sidebar-backdrop').classList.remove('open');
-  }
-
-  function setActiveSidebar(route) {
-    document.querySelectorAll('#sidebar [data-route], #mobile-bottom-nav [data-route]').forEach((b) => {
-      if (b.dataset.route === route) b.setAttribute('aria-current', 'page');
-      else b.removeAttribute('aria-current');
-    });
-  }
-
-  function buildHistorySnapshot(route, opts = {}) {
-    const snap = { route };
-    if (route === 'watch' && state.watch) {
-      snap.watch = {
-        kind: state.watch.kind,
-        seriesKey: state.watch.seriesKey,
-        seriesTitle: state.watch.seriesTitle,
-        poster: state.watch.poster || '',
-        epParam: state.watch.epParam || '',
-        resumeSec: state.watch.resumeSec || 0,
-        preferredServer: state.watch.preferredServer || '',
-      };
-    } else if (route === 'detail' && state.detail) {
-      snap.detail = { kind: state.detail.kind, key: state.detail.key, titleHint: state.detail.titleHint || '' };
-    } else if (route === 'search') {
-      snap.query = opts.query ?? state.searchQuery;
-    }
-    return snap;
-  }
-
-  function navigate(route, opts = {}) {
-    const fromPop = Boolean(opts && opts._fromPop);
-    closeMobileSidebar();
-    clearInterval(heroTimer);
-    stopWatchTimer();
-    stopSleepTimer();
-    stopAutoNextTimer();
-    stopDanmakuBoot();
-    stopRoomListener();
-    destroyHls();
-    closeBottomSheet();
-    if (route === 'watch') closeMiniPlayer();
-    document.body.classList.toggle('watch-mode', route === 'watch');
-    state.route = route;
-    setActiveSidebar(route);
-
-    if (!fromPop && window.history && typeof window.history.pushState === 'function') {
-      const snap = buildHistorySnapshot(route, opts);
-      try {
-        if (!window.history.state) {
-          window.history.replaceState({ route: 'home' }, '', '#home');
-        }
-        if (route !== 'home' || (window.history.state && window.history.state.route !== 'home')) {
-          window.history.pushState(snap, '', `#${route}`);
-        }
-      } catch {}
-    }
-
-    if (route === 'watch' && state.watch) {
-      saveJSON(KEYS.lastRoute, {
-        route: 'watch',
-        watch: {
-          kind: state.watch.kind,
-          seriesKey: state.watch.seriesKey,
-          seriesTitle: state.watch.seriesTitle,
-          poster: state.watch.poster || '',
-          epParam: state.watch.epParam || '',
-        },
-      });
-    } else if (route === 'detail' && state.detail) {
-      saveJSON(KEYS.lastRoute, {
-        route: 'detail',
-        detail: { kind: state.detail.kind, key: state.detail.key, titleHint: state.detail.titleHint || '' },
-      });
-    } else if (route === 'search') {
-      saveJSON(KEYS.lastRoute, { route: 'search', query: opts.query ?? state.searchQuery });
-    } else {
-      saveJSON(KEYS.lastRoute, { route });
-    }
-
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    runVT(() => {
-      if (route === 'home') renderHome();
-      else if (route === 'anime') renderAnimeCatalogPage();
-      else if (route === 'donghua') renderDonghuaCatalogPage();
-      else if (route === 'film') renderMovieCatalogPage();
-      else if (route === 'series') renderSeriesCatalogPage();
-      else if (route === 'ongoing') renderStatusPage('Ongoing');
-      else if (route === 'completed') renderStatusPage('Completed');
-      else if (route === 'genre') renderGenrePage();
-      else if (route === 'schedule') renderSchedulePage();
-      else if (route === 'party') renderWatchPartyPage(opts.roomId ?? state.roomId);
-      else if (route === 'leaderboard') renderLeaderboardPage();
-      else if (route === 'search') renderSearchPage(opts.query ?? state.searchQuery);
-      else if (route === 'favorites') renderFavoritesPage();
-      else if (route === 'history') renderHistoryPage();
-      else if (route === 'settings') renderSettingsPage();
-      else if (route === 'profile') renderProfilePage();
-      else if (route === 'detail') renderDetailPage();
-      else if (route === 'watch') renderWatchPage();
-    });
-  }
-
-  // ==================== 6. HOME PAGE ====================
-  function renderMobilePortraitCard({ kind, key, title, poster, year = '', genre = '', rating = '' }, widthCls = 'w-[138px] sm:w-auto') {
-    const src = getPosterSrc(poster, title);
-    const queued = isInWatchQueue(kind, key);
-    return `
-      <article role="link" tabindex="0" data-card-kind="${esc(kind)}" data-card-key="${esc(key)}" data-card-title="${esc(title)}" class="poster-card reveal-item relative shrink-0 ${widthCls}">
-        <div class="aspect-[3/4] w-full bg-[#1B1728] relative overflow-hidden">
-          <img src="${esc(src)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" class="poster-img blur-up-img" onload="this.classList.add('is-loaded')" onerror="this.classList.add('is-loaded');window.rescuePoster(this,'${escAttr(title)}')" />
-          <div class="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/85 to-transparent"></div>
-          <button type="button" aria-label="Tambah ke Antrean" title="Tambah ke Antrean" data-q-add-k="${esc(kind)}" data-q-add-id="${esc(key)}" data-q-add-t="${esc(title)}" data-q-add-p="${esc(poster || '')}" class="card-q-btn ${queued ? 'is-queued' : ''}">${queued ? '✓' : '+'}</button>
-          ${rating ? `<span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/75 border border-white/10 font-mono-code text-[10px] font-semibold text-white flex items-center gap-1"><span class="text-[#A78BFA]">★</span>${esc(rating)}</span>` : ''}
-        </div>
-        <div class="p-2.5 space-y-0.5">
-          <h3 class="text-xs sm:text-sm font-semibold text-white line-clamp-1">${esc(title)}</h3>
-          <div class="text-[10px] text-[#A6A0B8] truncate"><span class="text-[#8B5CF6]">•</span> ${esc(year)}${genre ? ` • ${esc(genre)}` : ''}</div>
-        </div>
-      </article>
-    `;
-  }
 
   function renderHome() {
     const root = document.getElementById('app-content');
@@ -2312,28 +948,27 @@
     const box = document.getElementById('home-indowar-grid');
     if (!box) return;
     try {
-      const queries = ['Merah Putih', 'Kadet 1947', 'Jenderal Soedirman', 'Foxtrot Six', 'The Raid', 'Battle of Surabaya'];
-      const resList = await Promise.allSettled(queries.map((q) => movieGet(MOVIE_API_CONFIG.endpoints.search(q, 'movie', 1))));
-      const items = [];
-      const seen = new Set();
-      resList.forEach((r) => {
-        if (r.status !== 'fulfilled' || !Array.isArray(r.value?.results)) return;
-        const m = r.value.results.find((x) => x.language === 'id' && !seen.has(x.id)) || r.value.results.find((x) => !seen.has(x.id));
-        if (m) { seen.add(m.id); items.push(m); }
+      const rows = await supabaseSelect({
+        mediaType: 'movie',
+        orderBy: 'id.desc',
+        limit: 40,
+        cacheKey: 'home_indo_mix',
       });
+      const indoRows = rows.filter((r) => /indonesia|dubbindo|idlix|indo/i.test(`${r.source} ${r.genre} ${r.title}`));
+      const items = (indoRows.length ? indoRows : rows).slice(0, 6);
       if (!items.length) throw new Error('Kosong');
       box.innerHTML = items.map((m) => renderMobilePortraitCard({
         kind: 'movie',
-        key: String(m.id),
+        key: m.key,
         title: m.title,
         poster: m.poster,
-        year: m.year || (m.release_date || '').slice(0, 4) || 'ID',
-        genre: 'ID',
-        rating: m.rating && Number(m.rating) > 0 ? Number(m.rating).toFixed(1) : '',
+        year: m.year || 'HD',
+        genre: m.genre ? m.genre.split(',')[0].trim() : 'Film',
+        rating: m.rating > 0 ? m.rating.toFixed(1) : '',
       })).join('');
       wireCards(box);
     } catch {
-      box.innerHTML = `<div class="col-span-full panel-box p-4 text-xs text-[#A6A0B8]">Koleksi Film Perang Indonesia siap dicari lewat tab Indonesia di Katalog Film.</div>`;
+      box.innerHTML = `<div class="col-span-full panel-box p-4 text-xs text-[#A6A0B8]">Katalog Film siap dimuat dari tabel Supabase public.catalog.</div>`;
     }
   }
 
@@ -2470,21 +1105,25 @@
     const box = document.getElementById('home-film-grid');
     if (!box) return;
     try {
-      const data = await movieGet(MOVIE_API_CONFIG.endpoints.popularMovies(1), { swr: true });
-      const list = Array.isArray(data.results) ? data.results : [];
+      const list = await supabaseSelect({
+        mediaType: 'movie',
+        orderBy: 'rating.desc.nullslast,id.desc',
+        limit: 12,
+        cacheKey: 'home_movies_sb',
+      });
       if (!list.length) throw new Error('Kosong');
       box.innerHTML = list.slice(0, 6).map((m) => renderMobilePortraitCard({
-        kind: m.type === 'tv' ? 'tv' : 'movie',
-        key: String(m.id),
+        kind: 'movie',
+        key: m.key,
         title: m.title,
         poster: m.poster,
-        year: m.year || (m.release_date || '').slice(0, 4) || 'HD',
-        genre: (m.language || 'EN').toUpperCase(),
-        rating: m.rating && Number(m.rating) > 0 ? Number(m.rating).toFixed(1) : '',
+        year: m.year || 'HD',
+        genre: m.genre ? m.genre.split(',')[0].trim() : 'Film',
+        rating: m.rating > 0 ? m.rating.toFixed(1) : '',
       })).join('');
       wireCards(box);
     } catch (err) {
-      box.innerHTML = `<div class="col-span-full panel-box p-4 text-xs text-[#A6A0B8]">Gagal memuat katalog Film (${esc(err.message)}).</div>`;
+      box.innerHTML = `<div class="col-span-full panel-box p-4 text-xs text-[#A6A0B8]">Gagal memuat katalog Film dari Supabase (${esc(err.message)}).</div>`;
     }
   }
 
@@ -2493,8 +1132,8 @@
     if (!box || !state.heroSlides.length) return;
     const s = state.heroSlides[state.heroIdx];
     const title = cleanDonghuaTitle(s.title);
-    const epNum = extractEpNum(s.title, s.episode);
     const posterSrc = getPosterSrc(s.poster, title);
+    const badgeType = s.kind === 'movie' ? 'Film' : s.kind === 'tv' ? 'Series' : s.kind === 'anime' ? 'Anime' : 'Donghua';
 
     box.innerHTML = `
       <img src="${esc(posterSrc)}" data-poster-key="${esc(title.toLowerCase())}" alt="" aria-hidden="true" referrerpolicy="no-referrer" class="absolute inset-0 w-full h-full object-cover object-top opacity-60 hero-ken-burns" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
@@ -2503,19 +1142,19 @@
       <div class="slide-in relative z-10 w-full p-5 sm:p-8 flex flex-col justify-end gap-3">
         <span class="hero-kicker">Sorotan pilihan</span>
         <div class="flex items-center gap-2 hero-stagger-1">
-          <span class="px-2.5 py-0.5 rounded-full bg-[#7C3AED] text-[11px] font-semibold text-white">Donghua</span>
-          <span class="px-2.5 py-0.5 rounded-full bg-black/60 border border-white/15 text-[11px] font-medium text-[#EEEEEE]">Ongoing</span>
+          <span class="px-2.5 py-0.5 rounded-full bg-[#7C3AED] text-[11px] font-semibold text-white">${esc(badgeType)}</span>
+          <span class="px-2.5 py-0.5 rounded-full bg-black/60 border border-white/15 text-[11px] font-medium text-[#EEEEEE]">Supabase Catalog</span>
         </div>
 
         <h1 class="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight max-w-xl line-clamp-2 hero-stagger-2">${esc(title)}</h1>
-        <p class="text-xs sm:text-sm text-[#D6D1E5] max-w-md line-clamp-2 leading-relaxed hero-stagger-3">${esc(s.title)} — Tonton langsung dengan pilihan server Sub Indo di 7HEAVENLY.</p>
+        <p class="text-xs sm:text-sm text-[#D6D1E5] max-w-md line-clamp-2 leading-relaxed hero-stagger-3">${esc(s.synopsis || `${title} — Tersedia di katalog Supabase 7HEAVENLY.`)}</p>
 
         <div class="flex items-center gap-2.5 text-xs text-[#D6D1E5] font-mono-code">
-          <span class="inline-flex items-center gap-1"><span class="text-[#E5C07B]">★</span> 8.7</span>
+          <span class="inline-flex items-center gap-1"><span class="text-[#E5C07B]">★</span> ${s.rating > 0 ? esc(s.rating.toFixed(1)) : '8.5'}</span>
           <span class="text-white/25">|</span>
-          <span>${esc(s.episode || 'Sub Indo')}</span>
+          <span>${esc(s.year || 'HD')}</span>
           <span class="text-white/25">|</span>
-          <span>${esc(s.type || 'Action')}</span>
+          <span>${esc(s.genre ? s.genre.split(',')[0].trim() : badgeType)}</span>
         </div>
 
         <div class="pt-1 flex items-center justify-between gap-3 flex-wrap">
@@ -2538,8 +1177,14 @@
     `;
     icons();
 
-    document.getElementById('hero-watch').addEventListener('click', () => openWatch({ kind: 'donghua', seriesKey: title, seriesTitle: title, poster: posterSrc, epParam: epNum || '' }));
-    document.getElementById('hero-detail').addEventListener('click', () => openDetail('donghua', title, title));
+    document.getElementById('hero-watch').addEventListener('click', () => openWatch({
+      kind: s.kind,
+      seriesKey: s.key,
+      seriesTitle: title,
+      poster: posterSrc,
+      epParam: s.kind === 'tv' ? '1:1' : '1',
+    }));
+    document.getElementById('hero-detail').addEventListener('click', () => openDetail(s.kind, s.key, title));
     box.querySelectorAll('[data-hdot]').forEach((d) => d.addEventListener('click', () => { state.heroIdx = parseInt(d.dataset.hdot, 10); drawHeroBanner(); }));
 
     let tx = 0;
@@ -2555,48 +1200,58 @@
 
   async function loadLiveHomeData(force = false) {
     const dhGrid = document.getElementById('home-donghua-grid');
+    const animeBox = document.getElementById('home-anime-grid');
     const epBox = document.getElementById('home-latest-eps');
+    const recBox = document.getElementById('home-rec-grid');
     const heroBox = document.getElementById('hero-banner');
     const notifBox = document.getElementById('notif-list');
 
     try {
-      const data = await apiGet(API_CONFIG.endpoints.donghuaLatest(1), { swr: true, force });
-      const list = Array.isArray(data.results) ? data.results : [];
-      state.latestDonghua = list;
+      const [dhList, anList] = await Promise.all([
+        supabaseSelect({ mediaType: 'donghua', orderBy: 'id.desc', limit: 20, cacheKey: 'home_donghua_sb', force }),
+        supabaseSelect({
+          mediaType: 'anime',
+          orderBy: state.animeSort === 'rating' ? 'rating.desc.nullslast,id.desc' : 'id.desc',
+          limit: 16,
+          cacheKey: `home_anime_sb_${state.animeSort}`,
+          force,
+        }),
+      ]);
 
-      if (notifBox && list.length) {
-        const favTitles = new Set(getFavorites().map((f) => String(f.title || '').toLowerCase().trim()));
-        const enriched = list.slice(0, 8).map((it) => {
-          const t = cleanDonghuaTitle(it.title);
-          const isFavMatch = favTitles.has(t.toLowerCase());
-          return { ...it, cleanTitle: t, isFavMatch };
-        }).sort((a, b) => Number(b.isFavMatch) - Number(a.isFavMatch));
-
-        const notifBtn = document.getElementById('btn-notif');
-        if (notifBtn && !notifBtn.querySelector('.notif-unread-dot')) {
-          notifBtn.style.position = 'relative';
-          const dot = document.createElement('span');
-          dot.className = 'notif-unread-dot';
-          notifBtn.appendChild(dot);
-        }
-
-        notifBox.innerHTML = enriched.slice(0, 5).map((it) => `
-          <button type="button" data-notif-t="${esc(it.cleanTitle)}" class="w-full text-left p-2 rounded-lg hover:bg-white/5 flex items-center justify-between gap-2 ${it.isFavMatch ? 'bg-[#6D28D9]/20 border border-purple-400/30' : ''}">
-            <div class="min-w-0">
-              ${it.isFavMatch ? `<div class="text-[9px] font-mono-code font-bold text-amber-300 uppercase">★ FAVORITMU UPDATE!</div>` : ''}
-              <span class="text-[#EEEEEE] text-xs truncate block">${esc(it.cleanTitle)}</span>
-            </div>
-            <span class="font-mono-code text-[10px] text-purple-300 shrink-0">${esc(it.episode || 'Baru')}</span>
-          </button>
-        `).join('');
-        notifBox.querySelectorAll('[data-notif-t]').forEach((b) => b.addEventListener('click', () => {
-          document.getElementById('notif-popover').classList.add('hidden');
-          openDetail('donghua', b.dataset.notifT, b.dataset.notifT);
-        }));
+      state.latestDonghua = dhList;
+      if (dhList.length || anList.length) {
+        CATALOG_INDEX = [...dhList.slice(0, 12), ...anList.slice(0, 12)];
       }
 
-      if (list.length) {
-        state.heroSlides = list.slice(0, 5);
+      if (recBox && CATALOG_INDEX.length) {
+        recBox.innerHTML = CATALOG_INDEX.slice(0, 6).map((it) => renderMobilePortraitCard({
+          kind: it.kind,
+          key: it.key,
+          title: cleanDonghuaTitle(it.title),
+          poster: it.poster,
+          year: it.year || 'HD',
+          genre: it.genre ? it.genre.split(',')[0].trim() : (it.kind === 'donghua' ? 'Donghua' : 'Anime'),
+          rating: it.rating > 0 ? it.rating.toFixed(1) : '',
+        })).join('');
+        wireCards(recBox);
+      }
+
+      if (animeBox && anList.length) {
+        animeBox.innerHTML = anList.slice(0, 8).map((it) => renderMobilePortraitCard({
+          kind: 'anime',
+          key: it.key,
+          title: it.title,
+          poster: it.poster,
+          year: it.year || 'HD',
+          genre: it.genre ? it.genre.split(',')[0].trim() : 'Anime',
+          rating: it.rating > 0 ? it.rating.toFixed(1) : '',
+        }, 'w-[126px] sm:w-auto')).join('');
+        wireCards(animeBox);
+      }
+
+      const heroSource = dhList.length ? dhList : anList;
+      if (heroSource.length) {
+        state.heroSlides = heroSource.slice(0, 5);
         state.heroIdx = 0;
         drawHeroBanner();
         clearInterval(heroTimer);
@@ -2607,65 +1262,86 @@
             drawHeroBanner();
           }, 7000);
         }
-
-        if (dhGrid) {
-          dhGrid.innerHTML = list.slice(0, 8).map((it) => {
-            const t = cleanDonghuaTitle(it.title);
-            const src = getPosterSrc(it.poster, t);
-            return `
-              <button type="button" data-card-kind="donghua" data-card-key="${esc(t)}" data-card-title="${esc(t)}" class="landscape-card reveal-item shrink-0 w-[176px] sm:w-auto aspect-[16/10]">
-                <img src="${esc(src)}" data-poster-key="${esc(t.toLowerCase())}" alt="${esc(t)}" loading="lazy" referrerpolicy="no-referrer" class="poster-img" onerror="window.rescuePoster(this,'${escAttr(t)}')" />
-                <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent"></div>
-                <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 border border-white/10 font-mono-code text-[10px] text-purple-200">${esc(it.episode || 'Sub')}</span>
-                <div class="absolute bottom-2 left-2.5 right-16">
-                  <div class="text-xs sm:text-sm font-semibold text-white truncate">${esc(t)}</div>
-                </div>
-              </button>
-            `;
-          }).join('');
-          wireCards(dhGrid);
-        }
-
-        if (epBox) {
-          epBox.innerHTML = list.slice(0, 6).map((it) => {
-            const t = cleanDonghuaTitle(it.title);
-            const epNum = extractEpNum(it.title, it.episode);
-            const src = getPosterSrc(it.poster, t);
-            return `
-              <button type="button" data-quick-ep-t="${esc(t)}" data-quick-ep-n="${epNum || ''}" class="w-full panel-box p-2.5 flex items-center justify-between gap-3 hover:border-purple-400/50 transition-colors text-left">
-                <div class="flex items-center gap-3 min-w-0">
-                  <img src="${esc(src)}" data-poster-key="${esc(t.toLowerCase())}" alt="${esc(t)}" loading="lazy" referrerpolicy="no-referrer" class="w-20 h-12 object-cover rounded-lg bg-[#1B1728] shrink-0" onerror="window.rescuePoster(this,'${escAttr(t)}')" />
-                  <div class="min-w-0">
-                    <div class="text-xs sm:text-sm font-semibold text-white truncate">${esc(t)}</div>
-                    <div class="text-[11px] text-[#A6A0B8] mt-0.5">${esc(it.episode || 'Episode Baru')}</div>
-                  </div>
-                </div>
-                <span class="inline-flex items-center gap-1 font-mono-code text-[10px] text-[#A6A0B8] shrink-0">
-                  <i data-lucide="calendar" class="w-3 h-3 text-purple-300" aria-hidden="true"></i>
-                  <span>Hari ini</span>
-                </span>
-              </button>
-            `;
-          }).join('');
-          icons();
-          epBox.querySelectorAll('[data-quick-ep-t]').forEach((b) => b.addEventListener('click', () => {
-            openWatch({ kind: 'donghua', seriesKey: b.dataset.quickEpT, seriesTitle: b.dataset.quickEpT, epParam: b.dataset.quickEpN });
-          }));
-        }
-
-        hydratePosters(list.slice(0, 12).map((x) => cleanDonghuaTitle(x.title)));
-        animateReveal();
       }
+
+      if (notifBox && heroSource.length) {
+        const notifBtn = document.getElementById('btn-notif');
+        if (notifBtn && !notifBtn.querySelector('.notif-unread-dot')) {
+          notifBtn.style.position = 'relative';
+          const dot = document.createElement('span');
+          dot.className = 'notif-unread-dot';
+          notifBtn.appendChild(dot);
+        }
+        notifBox.innerHTML = heroSource.slice(0, 5).map((it) => {
+          const t = cleanDonghuaTitle(it.title);
+          return `
+            <button type="button" data-notif-k="${esc(it.kind)}" data-notif-id="${esc(it.key)}" data-notif-t="${esc(t)}" class="w-full text-left p-2 rounded-lg hover:bg-white/5 flex items-center justify-between gap-2">
+              <span class="text-[#EEEEEE] text-xs truncate block">${esc(t)}</span>
+              <span class="font-mono-code text-[10px] text-purple-300 shrink-0">${esc(it.year || 'Baru')}</span>
+            </button>
+          `;
+        }).join('');
+        notifBox.querySelectorAll('[data-notif-id]').forEach((b) => b.addEventListener('click', () => {
+          document.getElementById('notif-popover').classList.add('hidden');
+          openDetail(b.dataset.notifK, b.dataset.notifId, b.dataset.notifT);
+        }));
+      }
+
+      if (dhGrid && dhList.length) {
+        dhGrid.innerHTML = dhList.slice(0, 8).map((it) => {
+          const t = cleanDonghuaTitle(it.title);
+          const src = getPosterSrc(it.poster, t);
+          return `
+            <button type="button" data-card-kind="donghua" data-card-key="${esc(it.key)}" data-card-title="${esc(t)}" class="landscape-card reveal-item shrink-0 w-[176px] sm:w-auto aspect-[16/10]">
+              <img src="${esc(src)}" data-poster-key="${esc(t.toLowerCase())}" alt="${esc(t)}" loading="lazy" referrerpolicy="no-referrer" class="poster-img" onerror="window.rescuePoster(this,'${escAttr(t)}')" />
+              <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent"></div>
+              <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 border border-white/10 font-mono-code text-[10px] text-purple-200">${esc(it.year || 'CN')}</span>
+              <div class="absolute bottom-2 left-2.5 right-16">
+                <div class="text-xs sm:text-sm font-semibold text-white truncate">${esc(t)}</div>
+              </div>
+            </button>
+          `;
+        }).join('');
+        wireCards(dhGrid);
+      }
+
+      if (epBox && heroSource.length) {
+        epBox.innerHTML = heroSource.slice(0, 6).map((it) => {
+          const t = cleanDonghuaTitle(it.title);
+          const src = getPosterSrc(it.poster, t);
+          return `
+            <button type="button" data-quick-ep-k="${esc(it.kind)}" data-quick-ep-id="${esc(it.key)}" data-quick-ep-t="${esc(t)}" class="w-full panel-box p-2.5 flex items-center justify-between gap-3 hover:border-purple-400/50 transition-colors text-left">
+              <div class="flex items-center gap-3 min-w-0">
+                <img src="${esc(src)}" data-poster-key="${esc(t.toLowerCase())}" alt="${esc(t)}" loading="lazy" referrerpolicy="no-referrer" class="w-20 h-12 object-cover rounded-lg bg-[#1B1728] shrink-0" onerror="window.rescuePoster(this,'${escAttr(t)}')" />
+                <div class="min-w-0">
+                  <div class="text-xs sm:text-sm font-semibold text-white truncate">${esc(t)}</div>
+                  <div class="text-[11px] text-[#A6A0B8] mt-0.5">${esc(it.genre || (it.kind === 'donghua' ? 'Donghua' : 'Anime'))}</div>
+                </div>
+              </div>
+              <span class="inline-flex items-center gap-1 font-mono-code text-[10px] text-[#A6A0B8] shrink-0">
+                <i data-lucide="sparkles" class="w-3 h-3 text-purple-300" aria-hidden="true"></i>
+                <span>${esc(it.year || 'HD')}</span>
+              </span>
+            </button>
+          `;
+        }).join('');
+        icons();
+        epBox.querySelectorAll('[data-quick-ep-id]').forEach((b) => b.addEventListener('click', () => {
+          openWatch({ kind: b.dataset.quickEpK, seriesKey: b.dataset.quickEpId, seriesTitle: b.dataset.quickEpT, epParam: '1' });
+        }));
+      }
+
+      animateReveal();
     } catch (err) {
       if (heroBox) {
         heroBox.innerHTML = `
           <div class="w-full p-6 sm:p-10 bg-gradient-to-br from-[#231442] via-[#130E22] to-[#0B0A0F]">
             <div class="flex items-center gap-2 mb-2.5">
               <span class="px-2.5 py-0.5 rounded-full bg-[#7C3AED] text-[11px] font-semibold text-white">7HEAVENLY</span>
-              <span class="px-2.5 py-0.5 rounded-full bg-black/50 border border-white/15 text-[11px] text-[#EEEEEE]">Anime · Donghua · Film</span>
+              <span class="px-2.5 py-0.5 rounded-full bg-black/50 border border-white/15 text-[11px] text-[#EEEEEE]">Supabase Catalog</span>
             </div>
             <h1 class="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">Enter The World Beyond Imagination.</h1>
-            <p class="mt-2 text-xs sm:text-sm text-[#C9C3D8] max-w-lg">Pratinjau offline dari API live (${esc(err.message)}). Buka di browser atau deploy ke hosting agar semua poster &amp; stream live jalan penuh.</p>
+            <p class="mt-2 text-xs sm:text-sm text-[#C9C3D8] max-w-lg">${esc(err.message)}</p>
             <div class="mt-4 flex flex-wrap gap-2.5">
               <button type="button" id="hero-retry" class="btn-primary !rounded-full !px-5"><i data-lucide="play" class="w-4 h-4 fill-current" aria-hidden="true"></i><span>Muat Ulang</span></button>
               <button type="button" id="hero-to-genre" class="btn-secondary !rounded-full !px-4"><i data-lucide="info" class="w-4 h-4" aria-hidden="true"></i><span>Jelajah Genre</span></button>
@@ -2676,94 +1352,105 @@
         document.getElementById('hero-retry').addEventListener('click', () => loadLiveHomeData(true));
         document.getElementById('hero-to-genre').addEventListener('click', () => navigate('genre'));
       }
-      if (dhGrid) {
-        const dhFallback = CATALOG_INDEX.filter((x) => x.kind === 'donghua');
-        dhGrid.innerHTML = dhFallback.map((it) => `
-          <button type="button" data-card-kind="donghua" data-card-key="${esc(it.query)}" data-card-title="${esc(it.title)}" class="landscape-card shrink-0 w-[176px] sm:w-auto aspect-[16/10]">
-            <img src="${esc(getPosterSrc('', it.title))}" data-poster-key="${esc(it.title.toLowerCase())}" alt="${esc(it.title)}" class="poster-img" />
-            <div class="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent"></div>
-            <span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-black/75 font-mono-code text-[10px] text-white"><span class="text-[#A78BFA]">★</span> ${it.rating}</span>
-            <div class="absolute bottom-2 left-2.5 right-14"><div class="text-xs font-semibold text-white truncate">${esc(it.title)}</div></div>
-          </button>
-        `).join('');
-        wireCards(dhGrid);
-      }
-      if (epBox) epBox.innerHTML = `<div class="col-span-full panel-box p-4 text-xs text-[#A6A0B8]">Episode terbaru otomatis muncul saat terhubung ke API live.</div>`;
+      if (dhGrid) dhGrid.innerHTML = `<div class="col-span-full panel-box p-4 text-xs text-[#A6A0B8]">Belum terhubung ke Supabase catalog.</div>`;
+      if (epBox) epBox.innerHTML = `<div class="col-span-full panel-box p-4 text-xs text-[#A6A0B8]">Katalog episode otomatis tampil setelah konfigurasi Supabase terpasang.</div>`;
     }
   }
 
-  // ==================== 7. CATALOG PAGES ====================
-  function renderAnimeCatalogPage() {
+  // ==================== 7. CATALOG PAGES (SUPABASE PUBLIC.CATALOG) ====================
+  async function renderAnimeCatalogPage() {
     const root = document.getElementById('app-content');
-    const animeList = CATALOG_INDEX.filter((x) => x.kind === 'anime');
+    const page = state.animePage || 1;
+    const perPage = 25;
     root.innerHTML = `
       <div class="space-y-6">
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Anime Jepang</div>
+            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Supabase · Anime</div>
             <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Katalog Anime</h1>
           </div>
           <div class="flex flex-wrap gap-2">
             <select id="cat-anime-sort" class="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#14111D] border border-white/12 text-xs text-white">
-              <option value="pop" ${state.animeSort === 'pop' ? 'selected' : ''}>Urut: Popularitas</option>
+              <option value="pop" ${state.animeSort === 'pop' ? 'selected' : ''}>Urut: Terbaru</option>
               <option value="rating" ${state.animeSort === 'rating' ? 'selected' : ''}>Urut: Rating</option>
             </select>
             <form id="anime-live-search" class="flex gap-2">
-              <input id="anime-live-inp" type="search" placeholder="Cari anime live…" class="w-44 sm:w-56 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#14111D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
+              <input id="anime-live-inp" type="search" value="${esc(state.animeSearch || '')}" placeholder="Cari anime di Supabase…" class="w-44 sm:w-56 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#14111D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
               <button type="submit" class="btn-primary !min-h-[38px] !py-1 !px-4 !text-xs">Cari</button>
             </form>
           </div>
         </div>
-        <div id="anime-cat-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5"></div>
+        <div id="anime-cat-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">${skeletons(10)}</div>
+        <div class="flex items-center justify-center gap-3 pt-2">
+          <button type="button" id="an-prev" ${page <= 1 ? 'disabled' : ''} class="btn-secondary !min-h-[36px] !py-1 !px-3.5 !text-xs">← Prev</button>
+          <span class="font-mono-code text-xs text-purple-300">Hal ${page}</span>
+          <button type="button" id="an-next" class="btn-secondary !min-h-[36px] !py-1 !px-3.5 !text-xs">Next →</button>
+        </div>
       </div>
     `;
 
-    function drawDefault() {
-      const grid = document.getElementById('anime-cat-grid');
-      const sorted = [...animeList].sort((a, b) => (state.animeSort === 'rating' ? b.rating - a.rating : b.pop - a.pop));
-      grid.innerHTML = sorted.map((it) => renderPosterCard({
-        kind: 'anime-query', key: it.query, title: it.title, poster: '',
-        badgeLeft: it.status, badgeRight: 'Anime', meta: `${it.year} • ${it.genres[0]}`, rating: it.rating,
+    document.getElementById('cat-anime-sort').addEventListener('change', (e) => {
+      state.animeSort = e.target.value;
+      state.animePage = 1;
+      renderAnimeCatalogPage();
+    });
+    document.getElementById('anime-live-search').addEventListener('submit', (e) => {
+      e.preventDefault();
+      state.animeSearch = document.getElementById('anime-live-inp').value.trim();
+      state.animePage = 1;
+      renderAnimeCatalogPage();
+    });
+    document.getElementById('an-prev').addEventListener('click', () => {
+      if (state.animePage > 1) { state.animePage -= 1; renderAnimeCatalogPage(); }
+    });
+    document.getElementById('an-next').addEventListener('click', () => {
+      state.animePage = (state.animePage || 1) + 1;
+      renderAnimeCatalogPage();
+    });
+
+    const grid = document.getElementById('anime-cat-grid');
+    try {
+      const list = await supabaseSelect({
+        mediaType: 'anime',
+        search: state.animeSearch || '',
+        orderBy: state.animeSort === 'rating' ? 'rating.desc.nullslast,id.desc' : 'id.desc',
+        limit: perPage,
+        offset: (page - 1) * perPage,
+      });
+      if (!list.length) {
+        grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Tidak ada data anime di halaman ini.</div>`;
+        return;
+      }
+      grid.innerHTML = list.map((it) => renderPosterCard({
+        kind: 'anime',
+        key: it.key,
+        title: it.title,
+        poster: it.poster,
+        badgeLeft: it.year || 'Anime',
+        badgeRight: 'Anime',
+        meta: it.genre || 'Sub Indo',
+        rating: it.rating > 0 ? it.rating.toFixed(1) : '',
       })).join('');
       wireCards(grid);
-      hydratePosters(sorted.map((x) => x.title));
+    } catch (err) {
+      grid.innerHTML = `<div class="col-span-full panel-box p-5 text-sm text-[#A6A0B8]">Gagal memuat anime (${esc(err.message)}).</div>`;
     }
-
-    document.getElementById('cat-anime-sort').addEventListener('change', (e) => { state.animeSort = e.target.value; drawDefault(); });
-    document.getElementById('anime-live-search').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const q = document.getElementById('anime-live-inp').value.trim();
-      if (!q) { drawDefault(); return; }
-      const grid = document.getElementById('anime-cat-grid');
-      grid.innerHTML = skeletons(10);
-      try {
-        const res = await apiGet(API_CONFIG.endpoints.animeSearch(q));
-        const list = Array.isArray(res.results) ? res.results : [];
-        if (!list.length) { grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Anime "${esc(q)}" tidak ditemukan.</div>`; return; }
-        grid.innerHTML = list.map((it) => renderPosterCard({
-          kind: 'anime', key: it.id, title: it.title, poster: it.poster,
-          badgeLeft: it.info || 'TV', badgeRight: 'Anime', meta: 'Sub Indo', rating: String(it.rating || '').replace('★', '').trim(),
-        })).join('');
-        wireCards(grid);
-      } catch (err) {
-        grid.innerHTML = `<div class="col-span-full panel-box p-5 text-sm text-[#A6A0B8]">Gagal mencari anime (${esc(err.message)}).</div>`;
-      }
-    });
-    drawDefault();
   }
 
   async function renderDonghuaCatalogPage() {
     const root = document.getElementById('app-content');
+    const page = state.donghuaPage || 1;
+    const perPage = 25;
     root.innerHTML = `
       <div class="space-y-6">
-        <div class="flex flex-wrap items-end justify-between gap-3">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
-            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Donghua China</div>
+            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Supabase · Donghua</div>
             <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Katalog Donghua</h1>
           </div>
           <div class="flex items-center gap-2">
-            <button type="button" id="dh-prev" ${state.donghuaPage <= 1 ? 'disabled' : ''} class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">← Prev</button>
-            <span class="font-mono-code text-xs text-purple-300 px-2">Hal ${state.donghuaPage}</span>
+            <button type="button" id="dh-prev" ${page <= 1 ? 'disabled' : ''} class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">← Prev</button>
+            <span class="font-mono-code text-xs text-purple-300 px-2">Hal ${page}</span>
             <button type="button" id="dh-next" class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">Next →</button>
           </div>
         </div>
@@ -2775,15 +1462,27 @@
 
     const grid = document.getElementById('dh-cat-grid');
     try {
-      const data = await apiGet(API_CONFIG.endpoints.donghuaLatest(state.donghuaPage));
-      const list = Array.isArray(data.results) ? data.results : [];
+      const list = await supabaseSelect({
+        mediaType: 'donghua',
+        orderBy: 'id.desc',
+        limit: perPage,
+        offset: (page - 1) * perPage,
+      });
       if (!list.length) { grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Tidak ada data di halaman ini.</div>`; return; }
       grid.innerHTML = list.map((it) => {
         const t = cleanDonghuaTitle(it.title);
-        return renderPosterCard({ kind: 'donghua', key: t, title: t, poster: it.poster, badgeLeft: it.episode || 'Sub Indo', badgeRight: it.type || 'ONA', meta: 'Donghua • China' });
+        return renderPosterCard({
+          kind: 'donghua',
+          key: it.key,
+          title: t,
+          poster: it.poster,
+          badgeLeft: it.year || 'Donghua',
+          badgeRight: 'Donghua',
+          meta: it.genre || 'Donghua • China',
+          rating: it.rating > 0 ? it.rating.toFixed(1) : '',
+        });
       }).join('');
       wireCards(grid);
-      hydratePosters(list.map((x) => cleanDonghuaTitle(x.title)));
     } catch (err) {
       grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Gagal memuat Donghua (${esc(err.message)}).</div>`;
     }
@@ -2794,22 +1493,24 @@
     const tab = state.filmTab || 'trending';
     const page = state.filmPage || 1;
     const genreId = Number(state.filmGenreId) || 0;
+    const activeGenreObj = MOVIE_GENRES.find((g) => g.id === genreId) || MOVIE_GENRES[0];
+    const perPage = 25;
 
     root.innerHTML = `
       <div class="space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Bioskop &amp; Box Office</div>
+            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Supabase · Film</div>
             <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Katalog Film</h1>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <div class="flex gap-1.5" role="tablist">
-              <button type="button" role="tab" aria-selected="${genreId === 0 && tab === 'trending'}" data-ftab="trending" class="filter-pill">Populer</button>
+              <button type="button" role="tab" aria-selected="${genreId === 0 && tab === 'trending'}" data-ftab="trending" class="filter-pill">Rating Tinggi</button>
               <button type="button" role="tab" aria-selected="${genreId === 0 && tab === 'latest'}" data-ftab="latest" class="filter-pill">Terbaru</button>
               <button type="button" role="tab" aria-selected="${genreId === 0 && tab === 'indo'}" data-ftab="indo" class="filter-pill">Indonesia</button>
             </div>
             <form id="film-live-search" class="flex gap-2">
-              <input id="film-live-inp" type="search" placeholder="Cari judul film…" class="w-40 sm:w-52 min-h-[36px] px-3 py-1 rounded-lg bg-[#14111D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
+              <input id="film-live-inp" type="search" value="${esc(state.filmSearch || '')}" placeholder="Cari judul film…" class="w-40 sm:w-52 min-h-[36px] px-3 py-1 rounded-lg bg-[#14111D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
               <button type="submit" class="btn-primary !min-h-[36px] !py-1 !px-3.5 !text-xs">Cari</button>
             </form>
           </div>
@@ -2842,6 +1543,7 @@
     root.querySelectorAll('[data-ftab]').forEach((b) => b.addEventListener('click', () => {
       state.filmTab = b.dataset.ftab;
       state.filmGenreId = 0;
+      state.filmSearch = '';
       state.filmPage = 1;
       renderMovieCatalogPage();
     }));
@@ -2858,76 +1560,48 @@
     document.getElementById('film-next').addEventListener('click', () => { state.filmPage = (state.filmPage || 1) + 1; renderMovieCatalogPage(); });
 
     const grid = document.getElementById('film-cat-grid');
-    document.getElementById('film-live-search').addEventListener('submit', async (e) => {
+    document.getElementById('film-live-search').addEventListener('submit', (e) => {
       e.preventDefault();
-      const q = document.getElementById('film-live-inp').value.trim();
-      if (!q) { renderMovieCatalogPage(); return; }
-      grid.innerHTML = skeletons(10);
-      try {
-        const res = await movieGet(MOVIE_API_CONFIG.endpoints.search(q, 'multi', 1));
-        const list = Array.isArray(res.results) ? res.results : [];
-        if (!list.length) { grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Film "${esc(q)}" tidak ditemukan.</div>`; return; }
-        grid.innerHTML = list.map((m) => renderPosterCard({
-          kind: m.type === 'tv' ? 'tv' : 'movie',
-          key: String(m.id),
-          title: m.title,
-          poster: m.poster,
-          badgeLeft: m.year || (m.release_date || '').slice(0, 4) || 'HD',
-          badgeRight: m.type === 'tv' ? 'Series' : 'Film',
-          meta: (m.language || 'Sub Indo').toUpperCase(),
-          rating: m.rating && Number(m.rating) > 0 ? Number(m.rating).toFixed(1) : '',
-        })).join('');
-        wireCards(grid);
-      } catch (err) {
-        grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Gagal mencari film (${esc(err.message)}).</div>`;
-      }
+      state.filmSearch = document.getElementById('film-live-inp').value.trim();
+      state.filmPage = 1;
+      renderMovieCatalogPage();
     });
 
     try {
-      let list = [];
+      let list = await supabaseSelect({
+        mediaType: 'movie',
+        search: state.filmSearch || '',
+        genre: genreId > 0 ? activeGenreObj.name : '',
+        orderBy: tab === 'latest' ? 'id.desc' : 'rating.desc.nullslast,id.desc',
+        limit: tab === 'indo' ? 100 : perPage,
+        offset: tab === 'indo' ? 0 : (page - 1) * perPage,
+      });
+
       if (genreId === 0 && tab === 'indo') {
-        const indoQueries = page === 1
-          ? ['Merah Putih', 'Kadet 1947', 'Jenderal Soedirman', 'Agak Laen', 'Pengabdi Setan', 'KKN di Desa Penari', 'Foxtrot Six', 'The Raid']
-          : page === 2
-            ? ['Laskar Pelangi', 'Habibie Ainun', 'Gundala', 'Sri Asih', 'Dilan 1990', 'Mencuri Raden Saleh', '13 Bom di Jakarta', 'Sewu Dino']
-            : ['Perburuan', 'Battle of Surabaya', 'Warkop DKI Reborn', 'Cek Toko Sebelah', 'Ngeri-Ngeri Sedap', 'Miracle in Cell No. 7', 'Qodrat', 'Waktu Maghrib'];
-        const batches = await Promise.allSettled(
-          indoQueries.map((q) => movieGet(MOVIE_API_CONFIG.endpoints.search(q, 'movie', 1)))
-        );
-        const seen = new Set();
-        batches.forEach((b) => {
-          if (b.status !== 'fulfilled' || !Array.isArray(b.value?.results)) return;
-          const exactId = b.value.results.find((m) => m.language === 'id' && !seen.has(m.id))
-            || b.value.results.find((m) => !seen.has(m.id));
-          if (exactId) {
-            seen.add(exactId.id);
-            list.push(exactId);
-          }
-        });
-      } else {
-        const ep = genreId > 0
-          ? MOVIE_API_CONFIG.endpoints.byGenre(genreId, 'movie', page)
-          : tab === 'latest'
-            ? MOVIE_API_CONFIG.endpoints.movies(page)
-            : MOVIE_API_CONFIG.endpoints.popularMovies(page);
-        const data = await movieGet(ep);
-        list = Array.isArray(data.results) ? data.results : [];
+        const indoOnly = list.filter((m) => /indonesia|dubbindo|idlix|indo/i.test(`${m.source} ${m.genre} ${m.title}`));
+        const pool = indoOnly.length ? indoOnly : list;
+        list = pool.slice((page - 1) * perPage, page * perPage);
       }
+
       const adv = state.filmAdvFilter || 'all';
-      if (adv === '2025-2026') list = list.filter((m) => Number(m.year || (m.release_date || '').slice(0, 4)) >= 2025);
-      else if (adv === '2020-2024') list = list.filter((m) => { const y = Number(m.year || (m.release_date || '').slice(0, 4)); return y >= 2020 && y <= 2024; });
-      else if (adv === 'classic') list = list.filter((m) => { const y = Number(m.year || (m.release_date || '').slice(0, 4)); return y > 0 && y < 2020; });
+      if (adv === '2025-2026') list = list.filter((m) => Number(m.year) >= 2025);
+      else if (adv === '2020-2024') list = list.filter((m) => { const y = Number(m.year); return y >= 2020 && y <= 2024; });
+      else if (adv === 'classic') list = list.filter((m) => { const y = Number(m.year); return y > 0 && y < 2020; });
       else if (adv === 'top75') list = list.filter((m) => Number(m.rating) >= 7.5);
-      if (!list.length) { grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Tidak ada film yang cocok dengan filter ini di halaman ${page}. Coba klik Next → atau pilih Semua Tahun.</div>`; return; }
+
+      if (!list.length) {
+        grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Tidak ada film yang cocok dengan filter ini di halaman ${page}.</div>`;
+        return;
+      }
       grid.innerHTML = list.map((m) => renderPosterCard({
         kind: 'movie',
-        key: String(m.id),
+        key: m.key,
         title: m.title,
         poster: m.poster,
-        badgeLeft: m.year || (m.release_date || '').slice(0, 4) || 'HD',
+        badgeLeft: m.year || 'HD',
         badgeRight: 'Film',
-        meta: (m.language || 'Sub Indo').toUpperCase(),
-        rating: m.rating && Number(m.rating) > 0 ? Number(m.rating).toFixed(1) : '',
+        meta: m.genre ? m.genre.split(',')[0].trim() : 'Film',
+        rating: m.rating > 0 ? m.rating.toFixed(1) : '',
       })).join('');
       wireCards(grid);
     } catch (err) {
@@ -2939,17 +1613,17 @@
     const root = document.getElementById('app-content');
     const tab = state.seriesTab || 'trending';
     const page = state.seriesPage || 1;
+    const perPage = 25;
 
     root.innerHTML = `
       <div class="space-y-6">
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">TV Series · Drakor · Barat</div>
+            <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Supabase · Series</div>
             <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Katalog Series</h1>
           </div>
           <div class="flex gap-1.5" role="tablist">
-            <button type="button" role="tab" aria-selected="${tab === 'trending'}" data-stab="trending" class="filter-pill">Trending</button>
-            <button type="button" role="tab" aria-selected="${tab === 'latest'}" data-stab="latest" class="filter-pill">Populer</button>
+            <button type="button" role="tab" aria-selected="${tab === 'trending'}" data-stab="trending" class="filter-pill">Terbaru</button>
             <button type="button" role="tab" aria-selected="${tab === 'netflix'}" data-stab="netflix" class="filter-pill">Top Rated</button>
           </div>
         </div>
@@ -2974,23 +1648,22 @@
 
     const grid = document.getElementById('series-cat-grid');
     try {
-      const ep = tab === 'netflix'
-        ? MOVIE_API_CONFIG.endpoints.topRatedTv(page)
-        : tab === 'latest'
-          ? MOVIE_API_CONFIG.endpoints.tv(page)
-          : MOVIE_API_CONFIG.endpoints.trendingTv(page);
-      const data = await movieGet(ep);
-      const list = Array.isArray(data.results) ? data.results : [];
+      const list = await supabaseSelect({
+        mediaType: ['series', 'tv'],
+        orderBy: tab === 'netflix' ? 'rating.desc.nullslast,id.desc' : 'id.desc',
+        limit: perPage,
+        offset: (page - 1) * perPage,
+      });
       if (!list.length) { grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Tidak ada series di halaman ini.</div>`; return; }
       grid.innerHTML = list.map((m) => renderPosterCard({
         kind: 'tv',
-        key: String(m.id),
+        key: m.key,
         title: m.title,
         poster: m.poster,
-        badgeLeft: m.year || (m.release_date || '').slice(0, 4) || 'Series',
-        badgeRight: tab === 'netflix' ? 'Top' : 'TV',
-        meta: (m.language || 'Sub Indo').toUpperCase(),
-        rating: m.rating && Number(m.rating) > 0 ? Number(m.rating).toFixed(1) : '',
+        badgeLeft: m.year || 'Series',
+        badgeRight: 'TV',
+        meta: m.genre ? m.genre.split(',')[0].trim() : 'Series',
+        rating: m.rating > 0 ? m.rating.toFixed(1) : '',
       })).join('');
       wireCards(grid);
     } catch (err) {
@@ -2998,50 +1671,85 @@
     }
   }
 
-  function renderStatusPage(statusName) {
+  async function renderStatusPage(statusName) {
     const root = document.getElementById('app-content');
-    const items = CATALOG_INDEX.filter((x) => x.status === statusName);
     root.innerHTML = `
       <div class="space-y-6">
         <div>
-          <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Filter Status</div>
-          <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">${statusName} Anime &amp; Donghua</h1>
+          <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Supabase · Pilihan</div>
+          <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">${esc(statusName)} Anime &amp; Donghua</h1>
         </div>
-        <div id="status-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
-          ${items.map((it) => renderPosterCard({
-            kind: it.kind === 'anime' ? 'anime-query' : 'donghua', key: it.query, title: it.title, poster: '',
-            badgeLeft: it.status, badgeRight: it.kind === 'donghua' ? 'Donghua' : 'Anime', meta: `${it.year} • ${it.genres[0]}`, rating: it.rating,
-          })).join('')}
-        </div>
+        <div id="status-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">${skeletons(10)}</div>
       </div>
     `;
-    wireCards(document.getElementById('status-grid'));
-    hydratePosters(items.map((x) => x.title));
+    const grid = document.getElementById('status-grid');
+    try {
+      const rows = await supabaseSelect({
+        mediaType: ['anime', 'donghua'],
+        orderBy: statusName === 'Completed' ? 'rating.desc.nullslast,id.desc' : 'id.desc',
+        limit: 25,
+        cacheKey: `status_${statusName}`,
+      });
+      if (!rows.length) { grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Belum ada data.</div>`; return; }
+      grid.innerHTML = rows.map((it) => renderPosterCard({
+        kind: it.kind,
+        key: it.key,
+        title: cleanDonghuaTitle(it.title),
+        poster: it.poster,
+        badgeLeft: it.year || statusName,
+        badgeRight: it.kind === 'donghua' ? 'Donghua' : 'Anime',
+        meta: it.genre ? it.genre.split(',')[0].trim() : it.kind,
+        rating: it.rating > 0 ? it.rating.toFixed(1) : '',
+      })).join('');
+      wireCards(grid);
+    } catch (err) {
+      grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Gagal memuat (${esc(err.message)}).</div>`;
+    }
   }
 
-  function renderGenrePage() {
+  async function renderGenrePage() {
     const root = document.getElementById('app-content');
-    const filtered = CATALOG_INDEX.filter((x) => x.genres.includes(state.selectedGenre));
+    const gSel = state.selectedGenre || 'Action';
     root.innerHTML = `
       <div class="space-y-6">
         <div>
-          <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Kategori</div>
+          <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Supabase · Kategori</div>
           <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Jelajah Genre</h1>
         </div>
         <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1" role="tablist">
-          ${ALL_GENRES.map((g) => `<button type="button" role="tab" aria-selected="${g === state.selectedGenre}" data-g="${g}" class="filter-pill">${g}</button>`).join('')}
+          ${ALL_GENRES.map((g) => `<button type="button" role="tab" aria-selected="${g === gSel}" data-g="${esc(g)}" class="filter-pill">${esc(g)}</button>`).join('')}
         </div>
-        <div id="genre-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
-          ${filtered.map((it) => renderPosterCard({
-            kind: it.kind === 'anime' ? 'anime-query' : 'donghua', key: it.query, title: it.title, poster: '',
-            badgeLeft: it.status, badgeRight: it.kind === 'donghua' ? 'Donghua' : 'Anime', meta: `${it.year} • ${it.genres.join(', ')}`, rating: it.rating,
-          })).join('')}
-        </div>
+        <div id="genre-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">${skeletons(10)}</div>
       </div>
     `;
     root.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => { state.selectedGenre = b.dataset.g; renderGenrePage(); }));
-    wireCards(document.getElementById('genre-grid'));
-    hydratePosters(filtered.map((x) => x.title));
+
+    const grid = document.getElementById('genre-grid');
+    try {
+      const list = await supabaseSelect({
+        genre: gSel,
+        orderBy: 'rating.desc.nullslast,id.desc',
+        limit: 25,
+        cacheKey: `genre_${gSel}`,
+      });
+      if (!list.length) {
+        grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Belum ada judul dengan genre "${esc(gSel)}" di katalog.</div>`;
+        return;
+      }
+      grid.innerHTML = list.map((it) => renderPosterCard({
+        kind: it.kind,
+        key: it.key,
+        title: cleanDonghuaTitle(it.title),
+        poster: it.poster,
+        badgeLeft: it.year || 'HD',
+        badgeRight: it.kind === 'donghua' ? 'Donghua' : it.kind === 'anime' ? 'Anime' : (it.kind === 'tv' ? 'Series' : 'Film'),
+        meta: it.genre || gSel,
+        rating: it.rating > 0 ? it.rating.toFixed(1) : '',
+      })).join('');
+      wireCards(grid);
+    } catch (err) {
+      grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Gagal memuat genre (${esc(err.message)}).</div>`;
+    }
   }
 
   // ==================== 7B. JADWAL RILIS HARIAN & WATCH PARTY ====================
@@ -3059,12 +1767,13 @@
     const dayKeys = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
     if (!state.scheduleDay) state.scheduleDay = dayKeys[new Date().getDay()] || 'monday';
     const activeDay = state.scheduleDay;
+    const dayIdx = Math.max(0, DAYS.findIndex((x) => x.key === activeDay));
 
     root.innerHTML = `
       <div class="space-y-6">
         <div>
-          <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Update Mingguan</div>
-          <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Jadwal Rilis Donghua</h1>
+          <div class="font-mono-code text-xs text-purple-300 uppercase tracking-wider">Supabase · Update Katalog</div>
+          <h1 class="text-2xl sm:text-3xl font-bold text-white mt-1">Jadwal Rilis &amp; Update</h1>
         </div>
         <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1" role="tablist">
           ${DAYS.map((d) => `<button type="button" role="tab" aria-selected="${d.key === activeDay}" data-sday="${d.key}" class="filter-pill shrink-0">${d.label}</button>`).join('')}
@@ -3080,28 +1789,34 @@
 
     const grid = document.getElementById('sched-grid');
     try {
-      const data = await apiGet(API_CONFIG.endpoints.donghuaSchedule(activeDay));
-      const list = Array.isArray(data.results) ? data.results : (Array.isArray(data) ? data : []);
+      const rows = await supabaseSelect({
+        mediaType: ['donghua', 'anime'],
+        orderBy: 'id.desc',
+        limit: 100,
+        cacheKey: 'schedule_pool_sb',
+      });
+      const sliceStart = (dayIdx * 10) % Math.max(1, rows.length);
+      const list = rows.slice(sliceStart, sliceStart + 15);
       if (!list.length) {
-        grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Belum ada jadwal rilis untuk hari ini.</div>`;
+        grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Belum ada data jadwal.</div>`;
         return;
       }
       grid.innerHTML = list.map((it) => {
         const t = cleanDonghuaTitle(it.title);
         return renderPosterCard({
-          kind: 'donghua',
-          key: t,
+          kind: it.kind,
+          key: it.key,
           title: t,
           poster: it.poster,
-          badgeLeft: it.time || it.episode || 'Rilis',
-          badgeRight: 'Jadwal',
-          meta: it.type || 'Donghua Sub Indo',
+          badgeLeft: DAYS[dayIdx].label,
+          badgeRight: it.kind === 'donghua' ? 'Donghua' : 'Anime',
+          meta: it.genre ? it.genre.split(',')[0].trim() : 'Sub Indo',
+          rating: it.rating > 0 ? it.rating.toFixed(1) : '',
         });
       }).join('');
       wireCards(grid);
-      hydratePosters(list.map((x) => cleanDonghuaTitle(x.title)));
     } catch (err) {
-      grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Gagal memuat jadwal rilis (${esc(err.message)}).</div>`;
+      grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Gagal memuat jadwal (${esc(err.message)}).</div>`;
     }
   }
 
@@ -3183,8 +1898,8 @@
       document.getElementById('btn-create-room').addEventListener('click', () => {
         createWithMedia({
           kind: latest?.kind || 'movie',
-          seriesKey: latest?.seriesKey || '969681',
-          seriesTitle: latest?.seriesTitle || 'Spider-Man: Brand New Day',
+          seriesKey: latest?.seriesKey || 'imdb:tt0111161',
+          seriesTitle: latest?.seriesTitle || '7Heavenly Cinema Room',
           poster: latest?.poster || '',
           epParam: latest?.epId || latest?.epNumber || '1:1',
           epLabel: latest?.epLabel || 'Full Movie',
@@ -3212,7 +1927,6 @@
       return;
     }
 
-    // Active room view
     root.innerHTML = `
       <div class="space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -3278,7 +1992,7 @@
     let currentRoomData = loadJSON(`7h_room_${code}`, {
       code,
       host: 'Host',
-      media: { kind: 'movie', seriesKey: '969681', seriesTitle: 'Spider-Man: Brand New Day', epParam: '1:1', epLabel: 'Full Movie' },
+      media: { kind: 'movie', seriesKey: '', seriesTitle: '7Heavenly Room', epParam: '1:1', epLabel: 'Full Movie' },
       messages: [],
     });
     let renderedMediaSig = '';
@@ -3297,23 +2011,12 @@
       if (sig !== renderedMediaSig) {
         renderedMediaSig = sig;
         const stage = document.getElementById('room-stage');
-        if (stage) {
-          if (m.kind === 'movie' || m.kind === 'tv') {
-            const parts = String(m.epParam || '1:1').split(':');
-            const s = Math.max(1, parseInt(parts[0], 10) || 1);
-            const e = Math.max(1, parseInt(parts[1], 10) || 1);
-            const url = MOVIE_API_CONFIG.endpoints.playerUrl(m.seriesKey, m.kind, s, e, 1);
-            stage.innerHTML = `<iframe src="${esc(url)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
-          } else {
-            try {
-              const path = m.kind === 'donghua' ? API_CONFIG.endpoints.donghuaStream(m.seriesKey, m.epParam) : API_CONFIG.endpoints.animeStream(m.epParam);
-              const sData = await apiGet(path);
-              const srvs = m.kind === 'donghua' ? (sData.servers || []) : (sData.streams || []);
-              const picked = srvs[pickSubIndoServer(srvs)];
-              if (picked?.url) {
-                stage.innerHTML = `<iframe src="${esc(picked.url)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
-              }
-            } catch {}
+        if (stage && m.seriesKey) {
+          const item = await fetchCatalogItemByKey(m.kind, m.seriesKey).catch(() => null);
+          const srvs = buildCatalogServers(item || { source_key: m.seriesKey, media_type: m.kind, title: m.seriesTitle });
+          const picked = srvs[0];
+          if (picked?.url) {
+            stage.innerHTML = `<iframe src="${esc(picked.url)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
           }
         }
       }
@@ -3356,7 +2059,7 @@
       currentRoomData = { ...currentRoomData, messages: nextMsgs, updatedAt: Date.now() };
       applyRoomSnapshot(currentRoomData);
       if (fbDb) {
-        try { await fbDb.collection('watch_rooms').doc(code).set(currentRoomData, { merge: true }); } catch {}
+        try { await withTimeout(fbDb.collection('watch_rooms').doc(code).set(currentRoomData, { merge: true }), 3500); } catch {}
       }
     });
 
@@ -3368,13 +2071,12 @@
       box.classList.remove('hidden');
       box.innerHTML = skeletons(4);
       try {
-        const res = await movieGet(MOVIE_API_CONFIG.endpoints.search(q, 'multi', 1));
-        const list = (res.results || []).slice(0, 4);
+        const list = await supabaseSelect({ search: q, limit: 4, cacheKey: `room_q_${q}` });
         if (!list.length) { box.innerHTML = `<div class="col-span-full text-xs text-[#A6A0B8]">Tidak ditemukan.</div>`; return; }
         box.innerHTML = list.map((it) => `
-          <button type="button" data-rpick-k="${it.type === 'tv' ? 'tv' : 'movie'}" data-rpick-id="${esc(String(it.id))}" data-rpick-t="${esc(it.title)}" class="panel-box p-2 text-left hover:border-purple-400">
+          <button type="button" data-rpick-k="${esc(it.kind)}" data-rpick-id="${esc(it.key)}" data-rpick-t="${esc(it.title)}" class="panel-box p-2 text-left hover:border-purple-400">
             <div class="text-xs font-semibold text-white truncate">${esc(it.title)}</div>
-            <div class="text-[10px] text-[#A6A0B8]">${it.type === 'tv' ? 'Series (S1 EP1)' : 'Film'}</div>
+            <div class="text-[10px] text-[#A6A0B8] uppercase">${esc(it.kind)}</div>
           </button>
         `).join('');
         box.querySelectorAll('[data-rpick-id]').forEach((b) => b.addEventListener('click', async () => {
@@ -3384,7 +2086,7 @@
             seriesKey: b.dataset.rpickId,
             seriesTitle: b.dataset.rpickT,
             epParam: '1:1',
-            epLabel: b.dataset.rpickK === 'tv' ? 'S1 · EP 1' : 'Full Movie',
+            epLabel: b.dataset.rpickK === 'tv' ? 'S1 · EP 1' : 'Full Stream',
           };
           currentRoomData = { ...currentRoomData, media: nextMedia, updatedAt: Date.now() };
           applyRoomSnapshot(currentRoomData);
@@ -3399,7 +2101,6 @@
     });
   }
 
-
   function renderLeaderboardPage() {
     const root = document.getElementById('app-content');
     root.innerHTML = `<div class="max-w-3xl mx-auto space-y-5">
@@ -3412,7 +2113,7 @@
     paintWeeklyRanking(root.querySelector('#weekly-ranking'), 10, true);
   }
 
-  // ==================== 8. UNIFIED SEARCH ====================
+  // ==================== 8. UNIFIED SEARCH (SUPABASE PUBLIC.CATALOG) ====================
   async function renderSearchPage(query) {
     const q = String(query || '').trim();
     state.searchQuery = q;
@@ -3439,7 +2140,7 @@
 
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div class="font-mono-code text-[11px] text-purple-300 uppercase tracking-wider">Pencarian Live</div>
+            <div class="font-mono-code text-[11px] text-purple-300 uppercase tracking-wider">Pencarian Supabase</div>
             <h1 class="text-xl sm:text-2xl font-bold text-white mt-0.5">${q ? `Hasil untuk "${esc(q)}"` : 'Cari Anime, Donghua & Film'}</h1>
           </div>
           <div class="flex gap-1.5 overflow-x-auto no-scrollbar" role="tablist">
@@ -3466,7 +2167,7 @@
             <div class="space-y-1.5">
               <div class="font-mono-code text-[11px] text-purple-300">TRENDING HARI INI</div>
               <div class="flex flex-wrap gap-2">
-                ${['Merah Putih', 'Kadet 1947', 'Avengers', 'Spider-Man', 'Swallowed Star', 'Renegade Immortal', 'One Piece', 'Solo Leveling'].map((tag) => `
+                ${['Avengers', 'Spider-Man', 'Swallowed Star', 'Renegade Immortal', 'One Piece', 'Solo Leveling'].map((tag) => `
                   <button type="button" data-quick-q="${esc(tag)}" class="filter-pill !rounded-full !text-xs">🔥 ${esc(tag)}</button>
                 `).join('')}
               </div>
@@ -3509,20 +2210,29 @@
       return;
     }
 
-    const [anRes, dhRes, mvRes] = await Promise.allSettled([
-      apiGet(API_CONFIG.endpoints.animeSearch(q)),
-      apiGet(API_CONFIG.endpoints.donghuaSearch(q)),
-      movieGet(MOVIE_API_CONFIG.endpoints.search(q, 'multi', 1)),
-    ]);
-
-    const anItems = anRes.status === 'fulfilled' && Array.isArray(anRes.value.results)
-      ? anRes.value.results.map((x) => ({ kind: 'anime', key: x.id, title: x.title, poster: x.poster, badgeLeft: x.info || 'TV', badgeRight: 'Anime', meta: 'Jepang', rating: String(x.rating || '').replace('★', '').trim() })) : [];
-    const dhItems = dhRes.status === 'fulfilled' && Array.isArray(dhRes.value.results)
-      ? dhRes.value.results.map((x) => ({ kind: 'donghua', key: cleanDonghuaTitle(x.title), title: cleanDonghuaTitle(x.title), poster: x.poster, badgeLeft: x.type || 'ONA', badgeRight: 'Donghua', meta: 'China', rating: '' })) : [];
-    const mvItems = mvRes.status === 'fulfilled' && Array.isArray(mvRes.value.results)
-      ? mvRes.value.results.map((x) => ({ kind: x.type === 'tv' ? 'tv' : 'movie', key: String(x.id), title: x.title, poster: x.poster, badgeLeft: x.year || (x.release_date || '').slice(0, 4) || 'HD', badgeRight: x.type === 'tv' ? 'Series' : 'Film', meta: (x.language || 'Sub Indo').toUpperCase(), rating: x.rating && Number(x.rating) > 0 ? Number(x.rating).toFixed(1) : '' })) : [];
-
-    const all = [...mvItems, ...anItems, ...dhItems];
+    let all = [];
+    try {
+      const rows = await supabaseSelect({
+        search: q,
+        orderBy: 'rating.desc.nullslast,id.desc',
+        limit: 40,
+        cacheKey: `search_sb_${q.toLowerCase()}`,
+      });
+      all = rows.map((x) => ({
+        kind: x.kind,
+        key: x.key,
+        title: cleanDonghuaTitle(x.title),
+        poster: x.poster,
+        badgeLeft: x.year || 'HD',
+        badgeRight: x.kind === 'donghua' ? 'Donghua' : x.kind === 'anime' ? 'Anime' : (x.kind === 'tv' ? 'Series' : 'Film'),
+        meta: x.genre ? x.genre.split(',')[0].trim() : x.source,
+        rating: x.rating > 0 ? x.rating.toFixed(1) : '',
+      }));
+    } catch (err) {
+      const grid = document.getElementById('search-res-grid');
+      if (grid) grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Gagal mencari (${esc(err.message)}).</div>`;
+      return;
+    }
 
     function draw() {
       const grid = document.getElementById('search-res-grid');
@@ -3534,7 +2244,7 @@
       if (!list.length) {
         grid.innerHTML = `
           <div class="col-span-full panel-box p-6 space-y-3">
-            <div class="text-sm text-[#A6A0B8]">Tidak ditemukan hasil untuk "${esc(q)}".</div>
+            <div class="text-sm text-[#A6A0B8]">Tidak ditemukan hasil untuk "${esc(q)}" di katalog.</div>
             <button type="button" id="btn-req-title" class="btn-secondary !min-h-[36px] !py-1 !px-3.5 !text-xs">📩 Request Judul "${esc(q)}"</button>
           </div>
         `;
@@ -3548,7 +2258,6 @@
       }
       grid.innerHTML = list.map((it) => renderPosterCard(it)).join('');
       wireCards(grid);
-      hydratePosters(dhItems.map((d) => d.title));
     }
 
     root.querySelectorAll('[data-sf]').forEach((b) => b.addEventListener('click', () => {
@@ -3562,46 +2271,25 @@
   async function openAnimeByQuery(query) {
     showToast(`Membuka ${query}…`);
     try {
-      const res = await apiGet(API_CONFIG.endpoints.animeSearch(query));
-      const list = Array.isArray(res.results) ? res.results : [];
+      const list = await supabaseSelect({ search: query, limit: 5, cacheKey: `open_q_${query.toLowerCase()}` });
       const match = list.find((x) => x.title.toLowerCase() === query.toLowerCase()) || list[0];
-      if (match && match.id) openDetail('anime', match.id, match.title);
+      if (match) openDetail(match.kind, match.key, match.title);
       else navigate('search', { query });
     } catch {
       navigate('search', { query });
     }
   }
 
-  // ==================== 9. HALAMAN DETAIL ====================
+  // ==================== 9. HALAMAN DETAIL (SUPABASE PUBLIC.CATALOG) ====================
   function openDetail(kind, key, titleHint = '') {
-    state.detail = { kind, key, titleHint, data: null, epSort: 'desc', epFilter: '' };
+    state.detail = { kind, key, titleHint, data: null, epSort: 'asc', epFilter: '' };
     navigate('detail');
-  }
-
-  function buildXyureiTvEpisodes(seasonsArr) {
-    if (!Array.isArray(seasonsArr) || !seasonsArr.length) return [];
-    const eps = [];
-    seasonsArr.forEach((s) => {
-      const sNum = Number(s.season) || 1;
-      const total = Math.max(1, Number(s.episodes) || 1);
-      for (let e = 1; e <= total; e++) {
-        eps.push({
-          key: `${sNum}:${e}`,
-          season: sNum,
-          number: e,
-          episode: seasonsArr.length > 1 ? `S${sNum} · EP ${e}` : `EP ${e}`,
-        });
-      }
-    });
-    return eps;
   }
 
   async function renderDetailPage() {
     const root = document.getElementById('app-content');
     const d = state.detail;
     if (!d) { navigate('home'); return; }
-
-    const isXyurei = d.kind === 'movie' || d.kind === 'tv';
 
     root.innerHTML = `
       <div class="space-y-6">
@@ -3615,52 +2303,39 @@
     document.getElementById('det-back').addEventListener('click', () => navigate('home'));
 
     try {
-      let data;
-      if (isXyurei) {
-        data = await movieGet(MOVIE_API_CONFIG.endpoints.detail(d.kind, d.key));
-      } else {
-        const ep = d.kind === 'donghua' ? API_CONFIG.endpoints.donghuaDetail(d.key) : API_CONFIG.endpoints.animeDetail(d.key);
-        data = await apiGet(ep);
-      }
-      d.data = data;
+      const item = await fetchCatalogItemByKey(d.kind, d.key);
+      if (!item) throw new Error('Data tidak ditemukan di katalog Supabase');
 
-      const title = data.title || d.titleHint || d.key;
-      const poster = getPosterSrc(data.poster, title);
-      const backdrop = isXyurei && data.backdrop ? data.backdrop : poster;
-      const synopsis = isXyurei
-        ? (data.overview || 'Sinopsis belum tersedia.')
-        : d.kind === 'donghua'
-          ? extractIndoSynopsis(data.synopsis)
-          : (data.synopsis || 'Sinopsis belum tersedia.');
-      const genres = Array.isArray(data.genres)
-        ? data.genres.map((g) => (typeof g === 'string' ? g : (g && g.name) || '')).filter(Boolean)
-        : [];
-      const episodes = isXyurei
-        ? (d.kind === 'tv' ? buildXyureiTvEpisodes(data.seasons) : [{ key: '1:1', season: 1, number: 1, episode: 'Full Movie' }])
-        : (Array.isArray(data.episodes) ? data.episodes : []);
-      const seriesKey = isXyurei ? String(data.id || d.key) : (d.kind === 'donghua' ? title : (data.slug || data.id || d.key));
-      const fav = isFavorited(d.kind, seriesKey);
-      const firstEp = episodes[0] || null;
-      const latestEp = episodes[episodes.length - 1] || null;
-      const kindBadge = d.kind === 'donghua' ? 'Donghua China' : d.kind === 'movie' ? 'Film Bioskop' : d.kind === 'tv' ? 'TV Series' : 'Anime Jepang';
-      const ratingStr = data.rating && Number(data.rating) > 0 ? Number(data.rating).toFixed(1) : '';
-      const countryStr = isXyurei ? (Array.isArray(data.countries) ? data.countries[0] : '') : (data.country || '');
-      const releasedStr = isXyurei ? (data.year || data.release_date || '') : (data.released || '');
-      const castList = isXyurei && Array.isArray(data.cast) ? data.cast.slice(0, 10) : [];
-      const trailerList = isXyurei && Array.isArray(data.trailers) ? data.trailers.slice(0, 6) : [];
-      const recList = isXyurei && Array.isArray(data.recommendations) ? data.recommendations.slice(0, 10) : [];
-      const tvSeasons = isXyurei && d.kind === 'tv' && Array.isArray(data.seasons) ? data.seasons : [];
-      if (tvSeasons.length && !d.selectedSeason) d.selectedSeason = Number(tvSeasons[0].season) || 1;
+      d.data = item;
+      const effectiveKind = item.kind || d.kind;
+      const title = cleanDonghuaTitle(item.title || d.titleHint || d.key);
+      const poster = getPosterSrc(item.poster, title);
+      const synopsis = item.synopsis || 'Sinopsis belum tersedia.';
+      const genres = item.genre ? item.genre.split(',').map((g) => g.trim()).filter(Boolean) : [];
+      const seriesKey = item.key;
+      const fav = isFavorited(effectiveKind, seriesKey);
+      const kindBadge = effectiveKind === 'donghua' ? 'Donghua China' : effectiveKind === 'movie' ? 'Film Bioskop' : effectiveKind === 'tv' ? 'TV Series' : 'Anime Jepang';
+      const ratingStr = item.rating > 0 ? item.rating.toFixed(1) : '';
+      const releasedStr = item.year || '';
+
+      const episodes = effectiveKind === 'movie'
+        ? [{ key: '1:1', season: 1, number: 1, episode: 'Full Stream' }]
+        : effectiveKind === 'tv'
+          ? Array.from({ length: 12 }, (_, i) => ({ key: `1:${i + 1}`, season: 1, number: i + 1, episode: `EP ${i + 1}` }))
+          : Array.from({ length: 12 }, (_, i) => ({ key: String(i + 1), season: 1, number: i + 1, episode: `EP ${i + 1}` }));
+
+      const firstEp = episodes[0];
+      const latestEp = episodes[episodes.length - 1];
 
       root.innerHTML = `
         <div class="space-y-8">
           <div class="flex items-center justify-between gap-2">
             <button type="button" id="det-back" class="btn-secondary !min-h-[36px] !py-1 !px-3.5 !text-xs">← Beranda</button>
-            <span class="font-mono-code text-[11px] uppercase px-2.5 py-1 rounded bg-[#14111D] border border-white/10 text-purple-300">${kindBadge}</span>
+            <span class="font-mono-code text-[11px] uppercase px-2.5 py-1 rounded bg-[#14111D] border border-white/10 text-purple-300">${esc(kindBadge)}</span>
           </div>
 
           <section class="panel-box det-ambient-hero relative overflow-hidden">
-            <img src="${esc(backdrop)}" data-poster-key="${esc(title.toLowerCase())}" alt="" aria-hidden="true" referrerpolicy="no-referrer" class="absolute inset-0 w-full h-full object-cover opacity-25 scale-105" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
+            <img src="${esc(poster)}" data-poster-key="${esc(title.toLowerCase())}" alt="" aria-hidden="true" referrerpolicy="no-referrer" class="absolute inset-0 w-full h-full object-cover opacity-25 scale-105" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
             <div class="hero-overlay absolute inset-0"></div>
             <div class="relative z-10 p-6 sm:p-8 flex flex-col md:flex-row gap-6">
               <img src="${esc(poster)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" style="view-transition-name: active-poster-hero" referrerpolicy="no-referrer" class="w-36 sm:w-44 aspect-[2/3] object-cover rounded-lg border border-white/15 shadow-2xl shrink-0 self-start" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
@@ -3669,17 +2344,15 @@
                   <h1 class="text-2xl sm:text-3xl font-bold text-white leading-tight">${esc(title)}</h1>
                   <div class="mt-2 flex flex-wrap items-center gap-2 font-mono-code text-xs text-[#A6A0B8]">
                     ${ratingStr ? `<span class="text-[#E5C07B]">★ ${esc(ratingStr)}</span><span>•</span>` : ''}
-                    ${data.duration ? `<span>${esc(data.duration)}</span><span>•</span>` : ''}
-                    ${countryStr ? `<span>${esc(countryStr)}</span><span>•</span>` : ''}
                     ${releasedStr ? `<span>${esc(releasedStr)}</span><span>•</span>` : ''}
-                    <span>${d.kind === 'movie' ? 'Full Movie' : `${episodes.length || data.episodes_count || data.total_episode || '?'} Episode`}</span>
+                    <span>${esc(item.source.toUpperCase())}</span>
                   </div>
                 </div>
                 ${genres.length ? `<div class="flex flex-wrap gap-1.5">${genres.map((g) => `<span class="px-2.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-xs text-[#EEEEEE]">${esc(g)}</span>`).join('')}</div>` : ''}
                 <p class="text-xs sm:text-sm text-[#C9C3D8] leading-relaxed max-w-3xl">${esc(synopsis)}</p>
                 <div class="pt-1 flex flex-wrap gap-2.5">
-                  ${firstEp ? `<button type="button" id="btn-w-first" class="btn-primary"><i data-lucide="play" class="w-4 h-4 fill-current" aria-hidden="true"></i><span>${d.kind === 'movie' ? 'Tonton Film' : 'Mulai EP 1'}</span></button>` : ''}
-                  ${latestEp && latestEp !== firstEp ? `<button type="button" id="btn-w-lat" class="btn-secondary"><span>Episode Terbaru (${esc(latestEp.episode)})</span></button>` : ''}
+                  <button type="button" id="btn-w-first" class="btn-primary"><i data-lucide="play" class="w-4 h-4 fill-current" aria-hidden="true"></i><span>${effectiveKind === 'movie' ? 'Tonton Sekarang' : 'Mulai EP 1'}</span></button>
+                  ${effectiveKind !== 'movie' ? `<button type="button" id="btn-w-lat" class="btn-secondary"><span>Episode (${esc(latestEp.episode)})</span></button>` : ''}
                   <button type="button" id="btn-fav" class="btn-secondary"><i data-lucide="bookmark" class="w-4 h-4 ${fav ? 'fill-purple-400 text-purple-400' : ''}" aria-hidden="true"></i><span>${fav ? 'Di Favorit' : 'Favorit'}</span></button>
                   <button type="button" id="btn-add-playlist" class="btn-secondary"><i data-lucide="list-plus" class="w-4 h-4 text-purple-300" aria-hidden="true"></i><span>+ Playlist</span></button>
                   <button type="button" id="btn-nobar-det" class="btn-secondary"><i data-lucide="users" class="w-4 h-4 text-purple-300" aria-hidden="true"></i><span>Nobar</span></button>
@@ -3688,97 +2361,41 @@
             </div>
           </section>
 
-          ${trailerList.length ? `
-          <section class="space-y-3">
-            <div class="flex items-center justify-between">
-              <h2 class="text-base sm:text-lg font-bold text-white">Trailer Resmi</h2>
-              <span class="font-mono-code text-[11px] text-[#A6A0B8]">${trailerList.length} video</span>
-            </div>
-            <div id="det-trailer-box" class="hidden panel-box overflow-hidden">
-              <div class="aspect-video w-full bg-black relative">
-                <iframe id="det-trailer-iframe" src="" class="w-full h-full border-0" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>
-              </div>
-            </div>
-            <div class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-              ${trailerList.map((tr) => `
-                <button type="button" data-tr-url="${esc(tr.url)}" class="shrink-0 px-3.5 py-2 rounded-lg bg-[#14111D] hover:bg-[#1E192C] border border-white/12 text-left flex items-center gap-2.5 max-w-[240px]">
-                  <span class="w-7 h-7 rounded-full bg-[#6D28D9]/30 text-purple-300 flex items-center justify-center shrink-0">
-                    <i data-lucide="play" class="w-3.5 h-3.5 fill-current" aria-hidden="true"></i>
-                  </span>
-                  <div class="min-w-0">
-                    <div class="text-xs font-semibold text-white truncate">${esc(tr.name || 'Trailer')}</div>
-                    <div class="text-[10px] text-[#A6A0B8]">${esc(tr.type || 'Trailer')}</div>
-                  </div>
-                </button>
-              `).join('')}
-            </div>
-          </section>` : ''}
-
-          ${castList.length ? `
-          <section class="space-y-3">
-            <h2 class="text-base sm:text-lg font-bold text-white">Pemeran Utama</h2>
-            <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-              ${castList.map((c) => `
-                <div class="w-24 shrink-0 text-center space-y-1.5">
-                  <div class="w-16 h-16 mx-auto rounded-full overflow-hidden bg-[#1B1728] border border-white/10 flex items-center justify-center text-xs font-bold text-purple-300">
-                    ${c.photo ? `<img src="${esc(c.photo)}" alt="${esc(c.name)}" referrerpolicy="no-referrer" class="w-full h-full object-cover" />` : esc((c.name || '?').slice(0, 2).toUpperCase())}
-                  </div>
-                  <div class="text-[11px] font-semibold text-white truncate">${esc(c.name || '')}</div>
-                  <div class="text-[10px] text-[#726C85] truncate">${esc(c.character || '')}</div>
-                </div>
-              `).join('')}
-            </div>
-          </section>` : ''}
-
           <section class="space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="flex items-center gap-2.5 flex-wrap">
-                <h2 class="text-base sm:text-lg font-bold text-white">${d.kind === 'movie' ? 'Pemutar Film' : 'Daftar Episode'} <span class="font-mono-code text-xs text-purple-300 ml-1">(${episodes.length})</span></h2>
-                ${tvSeasons.length > 1 ? `
-                <select id="det-season-sel" aria-label="Pilih Season" class="min-h-[34px] px-2.5 py-1 rounded-md bg-[#14111D] border border-purple-400/35 text-xs font-semibold text-purple-200">
-                  ${tvSeasons.map((s) => `<option value="${Number(s.season)}" ${Number(s.season) === Number(d.selectedSeason) ? 'selected' : ''}>Season ${Number(s.season)} (${Number(s.episodes) || 0} EP)</option>`).join('')}
-                </select>` : ''}
-              </div>
-              ${d.kind !== 'movie' ? `
-              <div class="flex flex-wrap items-center gap-2">
-                <input id="ep-filter" type="search" placeholder="Cari nomor ep…" class="w-32 sm:w-40 min-h-[36px] px-3 py-1 rounded-md bg-[#14111D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
-                <button type="button" id="ep-mark-all" class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">✓ Tandai Semua</button>
-                <button type="button" id="ep-sort" class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">Terbaru ↓</button>
-              </div>` : ''}
+              <h2 class="text-base sm:text-lg font-bold text-white">${effectiveKind === 'movie' ? 'Pemutar Film' : 'Pilihan Episode'} <span class="font-mono-code text-xs text-purple-300 ml-1">(${episodes.length})</span></h2>
             </div>
-            <div id="det-ep-chunks" class="hidden flex gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
-            <div id="det-ep-grid" class="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2"></div>
+            <div id="det-ep-grid" class="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2">
+              ${episodes.map((ep) => `<button type="button" data-epv="${esc(ep.key)}" class="ep-btn">${esc(ep.episode)}</button>`).join('')}
+            </div>
           </section>
-
-          ${recList.length ? `
-          <section class="space-y-3.5 pt-2 border-t border-white/10">
-            <h2 class="text-base sm:text-lg font-bold text-white">Rekomendasi Serupa</h2>
-            <div id="det-rec-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
-              ${recList.map((r) => renderPosterCard({
-                kind: r.type === 'tv' ? 'tv' : 'movie',
-                key: String(r.id),
-                title: r.title,
-                poster: r.poster,
-                badgeLeft: r.year || (r.release_date || '').slice(0, 4) || 'HD',
-                badgeRight: r.type === 'tv' ? 'Series' : 'Film',
-                meta: (r.language || 'Sub Indo').toUpperCase(),
-                rating: r.rating && Number(r.rating) > 0 ? Number(r.rating).toFixed(1) : '',
-              })).join('')}
-            </div>
-          </section>` : ''}
         </div>
       `;
       icons();
 
       document.getElementById('det-back').addEventListener('click', () => navigate('home'));
       const openEp = (epObj) => {
-        const param = isXyurei ? epObj.key : (d.kind === 'donghua' ? epObj.number : epObj.id);
-        openWatch({ kind: d.kind, seriesKey, seriesTitle: title, poster, epParam: param, episodes });
+        openWatch({
+          kind: effectiveKind,
+          seriesKey,
+          seriesTitle: title,
+          poster,
+          epParam: epObj.key,
+          episodes,
+          catalogItem: item,
+        });
       };
-      document.getElementById('btn-w-lat')?.addEventListener('click', () => latestEp && openEp(latestEp));
-      document.getElementById('btn-w-first')?.addEventListener('click', () => firstEp && openEp(firstEp));
+      document.getElementById('btn-w-first')?.addEventListener('click', () => openEp(firstEp));
+      document.getElementById('btn-w-lat')?.addEventListener('click', () => openEp(latestEp));
+      document.getElementById('det-ep-grid')?.querySelectorAll('[data-epv]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const found = episodes.find((e) => String(e.key) === String(b.dataset.epv));
+          if (found) openEp(found);
+        });
+      });
+
       document.getElementById('btn-fav').addEventListener('click', () => {
-        const now = toggleFavorite({ kind: d.kind, key: seriesKey, title, poster });
+        const now = toggleFavorite({ kind: effectiveKind, key: seriesKey, title, poster });
         const b = document.getElementById('btn-fav');
         b.innerHTML = `<i data-lucide="bookmark" class="w-4 h-4 ${now ? 'fill-purple-400 text-purple-400' : ''}" aria-hidden="true"></i><span>${now ? 'Di Favorit' : 'Favorit'}</span>`;
         icons();
@@ -3799,7 +2416,7 @@
             html: `
               <div class="space-y-2 max-h-60 overflow-y-auto">
                 ${pls.map((p) => {
-                  const has = (p.items || []).some((x) => String(x.kind) === String(d.kind) && String(x.key) === String(seriesKey));
+                  const has = (p.items || []).some((x) => String(x.kind) === String(effectiveKind) && String(x.key) === String(seriesKey));
                   return `
                     <button type="button" data-bs-pl="${esc(p.id)}" class="w-full p-3 rounded-xl border ${has ? 'border-purple-400 bg-[#6D28D9]/20' : 'border-white/10 bg-[#09080D] hover:border-white/25'} flex items-center justify-between text-left transition-colors">
                       <div>
@@ -3822,12 +2439,12 @@
                   const plId = b.dataset.bsPl;
                   const curPl = getPlaylists().find((x) => x.id === plId);
                   if (!curPl) return;
-                  const exists = (curPl.items || []).some((x) => String(x.kind) === String(d.kind) && String(x.key) === String(seriesKey));
+                  const exists = (curPl.items || []).some((x) => String(x.kind) === String(effectiveKind) && String(x.key) === String(seriesKey));
                   if (exists) {
-                    removeItemFromPlaylist(plId, d.kind, seriesKey);
+                    removeItemFromPlaylist(plId, effectiveKind, seriesKey);
                     showToast(`Dihapus dari "${curPl.name}"`);
                   } else {
-                    addItemToPlaylist(plId, { kind: d.kind, key: seriesKey, title, poster });
+                    addItemToPlaylist(plId, { kind: effectiveKind, key: seriesKey, title, poster });
                     showToast(`Masuk ke "${curPl.name}"`);
                   }
                   renderSheet();
@@ -3839,7 +2456,7 @@
                 if (!nm) return;
                 const created = createPlaylist(nm);
                 if (created) {
-                  addItemToPlaylist(created.id, { kind: d.kind, key: seriesKey, title, poster });
+                  addItemToPlaylist(created.id, { kind: effectiveKind, key: seriesKey, title, poster });
                   showToast(`Masuk ke playlist "${created.name}"`);
                   renderSheet();
                 }
@@ -3854,11 +2471,10 @@
         const newCode = makeRoomCode();
         const user = getSession();
         const hostName = user?.username || 'Host 7H';
-        const firstParam = firstEp ? (isXyurei ? firstEp.key : (d.kind === 'donghua' ? firstEp.number : firstEp.id)) : '1:1';
         const roomPayload = {
           code: newCode,
           host: hostName,
-          media: { kind: d.kind, seriesKey, seriesTitle: title, poster, epParam: firstParam, epLabel: d.kind === 'movie' ? 'Full Movie' : 'EP 1' },
+          media: { kind: effectiveKind, seriesKey, seriesTitle: title, poster, epParam: firstEp.key, epLabel: firstEp.episode },
           updatedAt: Date.now(),
           messages: [{ id: Date.now().toString(36), user: 'System', text: `${hostName} memulai nobar ${title}`, at: Date.now() }],
         };
@@ -3869,99 +2485,18 @@
         state.roomId = newCode;
         navigate('party', { roomId: newCode });
       });
-
-      root.querySelectorAll('[data-tr-url]').forEach((b) => {
-        b.addEventListener('click', () => {
-          const box = document.getElementById('det-trailer-box');
-          const ifr = document.getElementById('det-trailer-iframe');
-          if (box && ifr) {
-            box.classList.remove('hidden');
-            ifr.src = b.dataset.trUrl;
-            box.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-        });
-      });
-
-      const recGridEl = document.getElementById('det-rec-grid');
-      if (recGridEl) wireCards(recGridEl);
-
-      const EP_CHUNK_SIZE = 100;
-      if (typeof d.epChunk !== 'number') d.epChunk = 0;
-
-      function drawEps() {
-        const grid = document.getElementById('det-ep-grid');
-        const chunkBar = document.getElementById('det-ep-chunks');
-        let baseList = [...episodes];
-        if (tvSeasons.length > 1 && d.selectedSeason) {
-          baseList = baseList.filter((e) => Number(e.season) === Number(d.selectedSeason));
-        }
-        let list = d.epSort === 'desc' && d.kind !== 'movie' ? [...baseList].reverse() : [...baseList];
-        if (d.epFilter) { const qf = d.epFilter.toLowerCase(); list = list.filter((e) => String(e.number ?? e.episode ?? '').toLowerCase().includes(qf)); }
-        if (!list.length) {
-          if (chunkBar) chunkBar.classList.add('hidden');
-          grid.innerHTML = `<div class="col-span-full text-xs text-[#A6A0B8] py-3">Episode tidak ditemukan.</div>`;
-          return;
-        }
-
-        let visibleList = list;
-        if (!d.epFilter && list.length > EP_CHUNK_SIZE && chunkBar) {
-          const totalChunks = Math.ceil(list.length / EP_CHUNK_SIZE);
-          if (d.epChunk >= totalChunks) d.epChunk = 0;
-          chunkBar.classList.remove('hidden');
-          chunkBar.innerHTML = Array.from({ length: totalChunks }).map((_, ci) => {
-            const sIdx = ci * EP_CHUNK_SIZE;
-            const eIdx = Math.min(list.length - 1, sIdx + EP_CHUNK_SIZE - 1);
-            const firstLabel = isXyurei ? list[sIdx].number : (d.kind === 'donghua' ? list[sIdx].number : (sIdx + 1));
-            const lastLabel = isXyurei ? list[eIdx].number : (d.kind === 'donghua' ? list[eIdx].number : (eIdx + 1));
-            return `<button type="button" data-ep-chunk="${ci}" class="filter-pill !text-[11px] !py-1 !px-2.5 shrink-0 ${ci === d.epChunk ? 'bg-[#6D28D9]/35 border-purple-400 text-white' : ''}">${esc(firstLabel)}–${esc(lastLabel)}</button>`;
-          }).join('');
-          chunkBar.querySelectorAll('[data-ep-chunk]').forEach((cb) => cb.addEventListener('click', () => {
-            d.epChunk = parseInt(cb.dataset.epChunk, 10) || 0;
-            drawEps();
-          }));
-          visibleList = list.slice(d.epChunk * EP_CHUNK_SIZE, (d.epChunk + 1) * EP_CHUNK_SIZE);
-        } else if (chunkBar) {
-          chunkBar.classList.add('hidden');
-        }
-
-        grid.innerHTML = visibleList.map((ep, i) => {
-          const lb = isXyurei ? (tvSeasons.length > 1 ? `EP ${ep.number}` : ep.episode) : (d.kind === 'donghua' ? `EP ${ep.number}` : (ep.episode || `EP ${i + 1}`));
-          const kv = isXyurei ? ep.key : (d.kind === 'donghua' ? ep.number : ep.id);
-          const watched = isEpisodeWatched(d.kind, seriesKey, kv);
-          return `<button type="button" data-epv="${esc(kv)}" class="ep-btn ${watched ? 'opacity-65 border-purple-400/30' : ''}">${esc(lb)}${watched ? ' ✓' : ''}</button>`;
-        }).join('');
-        grid.querySelectorAll('[data-epv]').forEach((b) => b.addEventListener('click', () => {
-          const found = episodes.find((e) => String(isXyurei ? e.key : (d.kind === 'donghua' ? e.number : e.id)) === String(b.dataset.epv));
-          if (found) openEp(found);
-        }));
-      }
-      document.getElementById('det-season-sel')?.addEventListener('change', (e) => { d.selectedSeason = parseInt(e.target.value, 10) || 1; drawEps(); });
-      document.getElementById('ep-filter')?.addEventListener('input', (e) => { d.epFilter = e.target.value.trim(); drawEps(); });
-      document.getElementById('ep-mark-all')?.addEventListener('click', () => {
-        episodes.forEach((ep) => {
-          const kv = isXyurei ? ep.key : (d.kind === 'donghua' ? ep.number : ep.id);
-          markEpisodeWatched(d.kind, seriesKey, kv);
-        });
-        drawEps();
-        showToast('Semua episode ditandai sudah ditonton ✓');
-      });
-      document.getElementById('ep-sort')?.addEventListener('click', (e) => { d.epSort = d.epSort === 'desc' ? 'asc' : 'desc'; e.currentTarget.textContent = d.epSort === 'desc' ? 'Terbaru ↓' : 'Ep 1 ↑'; drawEps(); });
-      drawEps();
-
-      if (!isXyurei) hydratePosters([title]);
     } catch (err) {
       root.innerHTML = `<div class="panel-box p-6 space-y-4"><div class="text-base font-semibold text-white">Gagal memuat detail (${esc(err.message)})</div><button type="button" id="err-b" class="btn-primary">Kembali ke Beranda</button></div>`;
       document.getElementById('err-b').addEventListener('click', () => navigate('home'));
     }
   }
 
-  // ==================== 10. HALAMAN WATCH / PLAYER ====================
+  // ==================== 10. HALAMAN WATCH / PLAYER (SUPABASE PUBLIC.CATALOG) ====================
   function appendStartTime(url, sec) {
     const s = Math.floor(Number(sec) || 0);
     if (!url || s < 3) return url;
     try {
       const u = new URL(url);
-      if (/xyurei\.biz\.id/i.test(u.hostname)) return url;
       if (/dailymotion|rumble|youtube|youtu\.be|vimeo/i.test(u.hostname)) {
         u.searchParams.set('start', String(s));
         return u.toString();
@@ -3973,12 +2508,13 @@
     }
   }
 
-  function openWatch({ kind, seriesKey, seriesTitle, poster = '', epParam = '', episodes = null, resumeSec = 0, preferredServer = '' }) {
+  function openWatch({ kind, seriesKey, seriesTitle, poster = '', epParam = '', episodes = null, resumeSec = 0, preferredServer = '', catalogItem = null }) {
     state.watch = {
       kind, seriesKey, seriesTitle: seriesTitle || seriesKey, poster, epParam,
       episodes: Array.isArray(episodes) ? episodes : null,
       resumeSec: Math.max(0, Math.floor(Number(resumeSec) || 0)),
       preferredServer: String(preferredServer || ''),
+      catalogItem: catalogItem || null,
       streamData: null, serverIdx: 0, likedEp: false, commentSort: 'pop', showAllEps: false,
     };
     navigate('watch');
@@ -3989,8 +2525,6 @@
     const w = state.watch;
     if (!w) { navigate('home'); return; }
 
-    const isXyurei = w.kind === 'movie' || w.kind === 'tv';
-
     root.innerHTML = `
       <div class="max-w-4xl mx-auto space-y-4">
         <div class="aspect-video w-full rounded-xl bg-[#14111D] border border-white/10 skeleton"></div>
@@ -4000,64 +2534,53 @@
     `;
 
     try {
-      if (!w.episodes) {
-        const detReq = isXyurei
-          ? movieGet(MOVIE_API_CONFIG.endpoints.detail(w.kind, w.seriesKey))
-          : apiGet(w.kind === 'donghua' ? API_CONFIG.endpoints.donghuaDetail(w.seriesKey) : API_CONFIG.endpoints.animeDetail(w.seriesKey));
-        detReq.then((det) => {
-          if (!det) return;
-          if (!w.poster && det.poster) w.poster = det.poster;
-          if (isXyurei && w.kind === 'tv') {
-            w.episodes = buildXyureiTvEpisodes(det.seasons);
-          } else if (Array.isArray(det.episodes)) {
-            w.episodes = det.episodes;
-          }
-          if (state.route === 'watch') updateWatchEpisodeNav();
-        }).catch(() => {});
+      let item = w.catalogItem;
+      if (!item) {
+        item = await fetchCatalogItemByKey(w.kind, w.seriesKey).catch(() => null);
+      }
+      if (item) {
+        w.catalogItem = item;
+        if (!w.kind) w.kind = item.kind;
+        if (!w.poster && item.poster) w.poster = item.poster;
       }
 
-      let data = {};
-      let servers = [];
       let parsedSeason = 1;
       let parsedEp = 1;
-      if (isXyurei) {
-        if (w.kind === 'tv') {
-          const parts = String(w.epParam || '1:1').split(':');
-          parsedSeason = Math.max(1, parseInt(parts[0], 10) || 1);
-          parsedEp = Math.max(1, parseInt(parts[1], 10) || 1);
-        }
-        data = { title: w.seriesTitle, poster: w.poster };
-        servers = buildXyureiServers({
-          id: w.seriesKey,
-          kind: w.kind,
-          season: parsedSeason,
-          episode: parsedEp,
-        });
+      if (String(w.epParam || '').includes(':')) {
+        const parts = String(w.epParam).split(':');
+        parsedSeason = Math.max(1, parseInt(parts[0], 10) || 1);
+        parsedEp = Math.max(1, parseInt(parts[1], 10) || 1);
       } else {
-        const path = w.kind === 'donghua' ? API_CONFIG.endpoints.donghuaStream(w.seriesKey, w.epParam) : API_CONFIG.endpoints.animeStream(w.epParam);
-        data = await apiGet(path);
-        servers = w.kind === 'donghua' ? (Array.isArray(data.servers) ? data.servers : []) : (Array.isArray(data.streams) ? data.streams : []);
+        parsedEp = Math.max(1, parseInt(w.epParam, 10) || 1);
       }
-      w.streamData = data;
+
+      if (!w.episodes && (w.kind === 'anime' || w.kind === 'donghua' || w.kind === 'tv')) {
+        w.episodes = Array.from({ length: 12 }, (_, i) => ({
+          key: w.kind === 'tv' ? `${parsedSeason}:${i + 1}` : String(i + 1),
+          season: parsedSeason,
+          number: i + 1,
+          episode: `EP ${i + 1}`,
+        }));
+      }
+
+      const servers = buildCatalogServers(item || {
+        source_key: w.seriesKey,
+        media_type: w.kind,
+        title: w.seriesTitle,
+      }, { season: parsedSeason, episode: parsedEp });
 
       const savedPrefSrv = w.preferredServer || getServerPref(w.kind, w.seriesKey);
       if (savedPrefSrv && servers.length) {
         const pref = savedPrefSrv.toLowerCase();
         const exactIdx = servers.findIndex((s) => String(s.name || '').toLowerCase() === pref);
         const partialIdx = exactIdx >= 0 ? exactIdx : servers.findIndex((s) => String(s.name || '').toLowerCase().includes(pref));
-        w.serverIdx = partialIdx >= 0 ? partialIdx : pickSubIndoServer(servers);
+        w.serverIdx = partialIdx >= 0 ? partialIdx : 0;
       } else {
-        w.serverIdx = pickSubIndoServer(servers);
+        w.serverIdx = 0;
       }
 
-      const seriesTitle = data.anime || data.title || w.seriesTitle;
-      const epNumStr = w.kind === 'movie'
-        ? 'Full Movie'
-        : w.kind === 'tv'
-          ? `S${parsedSeason} · EP ${parsedEp}`
-          : w.kind === 'donghua'
-            ? `EP ${data.episode || w.epParam || '?'}`
-            : (String(data.title || '').match(/Episode\s+\d+|S\d+\s*·\s*[\d-]+/i)?.[0] || 'EP 1');
+      const seriesTitle = cleanDonghuaTitle((item && item.title) || w.seriesTitle);
+      const epNumStr = w.kind === 'movie' ? 'Full Stream' : (w.kind === 'tv' ? `S${parsedSeason} · EP ${parsedEp}` : `EP ${parsedEp}`);
       const epKey = `${w.kind}:${w.seriesKey}:${w.epParam || epNumStr}`;
       const fav = isFavorited(w.kind, w.seriesKey);
 
@@ -4067,8 +2590,9 @@
         const activeSrvName = servers[w.serverIdx]?.name || '';
         recordHistory({
           kind: w.kind, seriesKey: w.seriesKey, seriesTitle,
-          poster: data.poster || w.poster, epId: isXyurei || w.kind === 'anime' ? (w.epParam || '1:1') : '',
-          epNumber: w.kind === 'donghua' ? (data.episode || w.epParam) : '',
+          poster: (item && item.poster) || w.poster,
+          epId: w.epParam || '1',
+          epNumber: String(parsedEp),
           epLabel: epNumStr, watchedSeconds: elapsedSec, serverName: activeSrvName,
         });
       };
@@ -4086,10 +2610,8 @@
         }
       }, 1000);
 
-
       const curSrv = servers[w.serverIdx] || null;
       if (w.resumeSec >= 3) showToast(`Lanjut ${epNumStr} dari ${formatDuration(w.resumeSec)}`);
-      const downloads = Array.isArray(data.downloads) ? data.downloads : [];
       const curUser = getSession();
       const curRk = getRank(getStats().xp);
 
@@ -4118,7 +2640,7 @@
             <div class="flex flex-wrap items-center gap-2 text-xs text-[#A6A0B8]">
               <span class="font-mono-code font-semibold text-[#EEEEEE]">${esc(epNumStr)}</span>
               <span>·</span>
-              <span>Sub Indo</span>
+              <span>${esc((item && item.source) || 'Supabase')}</span>
               <span id="active-srv-badge" class="px-2 py-0.5 rounded bg-[#6D28D9]/25 border border-purple-400/35 font-mono-code text-[11px] text-purple-200">${esc(curSrv ? (curSrv.name || 'HD').slice(0, 26) : 'HD')}</span>
             </div>
             <div class="flex items-center gap-2">
@@ -4167,31 +2689,12 @@
           <section id="srv-drawer" class="panel-box p-3.5 space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="font-mono-code text-[11px] uppercase text-[#A6A0B8]">Pilih Server (${servers.length})</span>
-              <span class="text-[11px] text-purple-300">Auto-prioritas Sub Indo</span>
+              <span class="text-[11px] text-purple-300">Supabase + Mirror</span>
             </div>
             <div id="srv-bar" class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
               ${servers.map((s, i) => `<button type="button" data-si="${i}" class="srv-btn ${i === w.serverIdx ? 'is-active' : ''}">${esc(s.name || `Server ${i + 1}`)}</button>`).join('')}
             </div>
           </section>` : ''}
-
-          <section id="dl-drawer" class="hidden panel-box p-4 space-y-2.5">
-            <div class="font-mono-code text-xs uppercase text-[#A6A0B8]">Unduh Episode / Video</div>
-            ${data.m3u8_url || data.subtitle_url ? `
-              <div class="flex flex-wrap gap-2">
-                ${data.m3u8_url ? `<a href="${esc(data.m3u8_url)}" target="_blank" rel="noopener noreferrer" class="btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs"><i data-lucide="video" class="w-3.5 h-3.5 text-purple-300" aria-hidden="true"></i><span>Stream M3U8</span></a>` : ''}
-                ${data.subtitle_url ? `<a href="${esc(data.subtitle_url)}" target="_blank" rel="noopener noreferrer" class="btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs"><i data-lucide="subtitles" class="w-3.5 h-3.5 text-purple-300" aria-hidden="true"></i><span>Subtitle Indo (.VTT)</span></a>` : ''}
-              </div>
-            ` : downloads.length ? `
-              <div class="flex flex-wrap gap-2">
-                ${downloads.flatMap((g) => (g.items || []).flatMap((it) => (it.links || []).map((lk) => `
-                  <a href="${esc(lk.url)}" target="_blank" rel="noopener noreferrer" class="btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs">
-                    <i data-lucide="download" class="w-3.5 h-3.5 text-purple-300" aria-hidden="true"></i>
-                    <span>${esc(lk.host || 'Download')}${it.quality ? ` (${esc(it.quality)})` : ''}</span>
-                  </a>
-                `))).join('')}
-              </div>
-            ` : `<div class="text-xs text-[#726C85]">Link unduh langsung belum tersedia untuk episode ini.</div>`}
-          </section>
 
           <section id="w-ep-box" class="space-y-3 pt-1 hidden">
             <div class="flex items-center justify-between">
@@ -4240,69 +2743,14 @@
         destroyHls();
         const stage = document.querySelector('#watch-player-wrap .watch-aspect');
         if (!stage) return;
-        if (!srv) {
-          stage.innerHTML = `<div class="w-full h-full flex items-center justify-center text-sm text-[#A6A0B8] p-6">Server tidak tersedia untuk episode ini.</div>`;
-          return;
-        }
-
-        if (srv.kind === 'hls' && srv.url) {
-          stage.innerHTML = `
-            <video id="watch-video" controls playsinline autoplay crossorigin="anonymous" class="w-full h-full bg-black">
-              ${srv.subtitle ? `<track kind="subtitles" srclang="id" label="Indonesia" src="${esc(srv.subtitle)}" default />` : ''}
-            </video>
-          `;
-          const video = document.getElementById('watch-video');
-          if (w.resumeSec >= 3) {
-            video.addEventListener('loadedmetadata', () => { video.currentTime = w.resumeSec; }, { once: true });
-          }
-          video.addEventListener('ended', () => {
-            if (!video.isConnected || state.watch !== w) return;
-            awardXP(EPISODE_XP, epKey);
-            markEpisodeWatched(w.kind, w.seriesKey, w.epParam || epNumStr);
-            recordWeeklyEpisode(epKey, curUser).catch(() => showToast('XP ranking gagal disimpan.'));
-
-            if (state.autoNext) triggerAutoNextCountdown();
-          });
-          video.addEventListener('timeupdate', () => {
-            if (!outroTriggered && state.autoNext && w.kind !== 'movie' && Number.isFinite(video.duration) && video.duration > 90 && (video.duration - video.currentTime) <= 20) {
-              outroTriggered = true;
-              triggerAutoNextCountdown();
-            }
-          });
-
-          let lastTapTs = 0;
-          video.addEventListener('touchend', (ev) => {
-            const now = Date.now();
-            if (now - lastTapTs < 300) {
-              const rect = video.getBoundingClientRect();
-              const tapX = ev.changedTouches[0]?.clientX || 0;
-              const isLeft = (tapX - rect.left) < rect.width * 0.45;
-              const delta = isLeft ? -10 : 10;
-              video.currentTime = Math.max(0, Math.min(video.duration || 99999, video.currentTime + delta));
-              haptic(10);
-              const badge = document.createElement('div');
-              badge.className = 'seek-ripple-badge';
-              badge.style[isLeft ? 'left' : 'right'] = '16%';
-              badge.textContent = isLeft ? '⏪ -10d' : '+10d ⏩';
-              document.getElementById('watch-player-wrap')?.appendChild(badge);
-              setTimeout(() => badge.remove(), 680);
-            }
-            lastTapTs = now;
-          }, { passive: true });
-
-          if (window.Hls && window.Hls.isSupported()) {
-            activeHls = new window.Hls();
-            activeHls.loadSource(srv.url);
-            activeHls.attachMedia(video);
-          } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-            video.src = srv.url;
-          }
+        if (!srv || !srv.url) {
+          stage.innerHTML = `<div class="w-full h-full flex items-center justify-center text-sm text-[#A6A0B8] p-6">Link stream belum tersedia untuk item ini.</div>`;
           return;
         }
         stage.innerHTML = `<iframe id="watch-iframe" src="${esc(appendStartTime(srv.url, w.resumeSec))}" title="${esc(seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="no-referrer"></iframe>`;
       }
 
-      applyAmbientColorFromPoster(data.poster || w.poster, seriesTitle);
+      applyAmbientColorFromPoster((item && item.poster) || w.poster, seriesTitle);
       mountWatchStage(curSrv);
 
       document.getElementById('w-back').addEventListener('click', () => openDetail(w.kind, w.seriesKey, seriesTitle));
@@ -4317,7 +2765,7 @@
       });
 
       document.getElementById('btn-save-ep').addEventListener('click', (e) => {
-        const now = toggleFavorite({ kind: w.kind, key: w.seriesKey, title: seriesTitle, poster: data.poster || w.poster });
+        const now = toggleFavorite({ kind: w.kind, key: w.seriesKey, title: seriesTitle, poster: (item && item.poster) || w.poster });
         e.currentTarget.classList.toggle('is-on', now);
         e.currentTarget.innerHTML = `<i data-lucide="bookmark" class="w-4 h-4 ${now ? 'fill-purple-300 text-purple-300' : ''}" aria-hidden="true"></i><span>${now ? 'Tersimpan' : 'Simpan'}</span>`;
         icons();
@@ -4329,6 +2777,7 @@
         showToast(state.lightsOff ? 'Mode Sinema aktif' : 'Mode Sinema mati');
       };
       w._toggleCinema = toggleCinemaMode;
+
       document.getElementById('btn-srv-pill').addEventListener('click', () => {
         if (!servers.length) { showToast('Tidak ada server alternatif.'); return; }
         openBottomSheet({
@@ -4579,10 +3028,8 @@
       applyColorGrade(true);
 
       const openPlayerSettingsSheet = () => {
-        const vid = document.getElementById('watch-video');
         const aspectBox = document.getElementById('watch-aspect-box');
         const zoomOn = Boolean(aspectBox?.classList.contains('zoom-fill'));
-        const curCg = COLOR_GRADES[cgIdx] || COLOR_GRADES[0];
         openBottomSheet({
           title: 'Kontrol Pemutar',
           subtitle: `${seriesTitle} · ${epNumStr}`,
@@ -4612,13 +3059,10 @@
                   <button type="button" id="ps-danmaku" class="p-2.5 rounded-xl border text-left text-xs font-semibold ${danmakuOn ? 'bg-[#6D28D9]/25 border-purple-400 text-white' : 'bg-[#09080D] border-white/10 text-[#EEEEEE]'}">💬 Danmaku: ${danmakuOn ? 'ON' : 'OFF'}</button>
                   <button type="button" id="ps-sleep" class="p-2.5 rounded-xl border text-left text-xs font-semibold ${sleepMins > 0 ? 'bg-[#6D28D9]/25 border-purple-400 text-white' : 'bg-[#09080D] border-white/10 text-[#EEEEEE]'}">⏱ Sleep Timer: ${sleepMins ? `${sleepMins}m` : 'OFF'}</button>
                   <button type="button" id="ps-queue" class="p-2.5 rounded-xl bg-[#09080D] border border-white/10 hover:border-purple-400/50 text-left text-xs text-white font-semibold">📋 Antrean (${getWatchQueue().length})</button>
-                  ${vid ? `<button type="button" id="ps-skip-intro" class="p-2.5 rounded-xl bg-[#09080D] border border-amber-400/40 text-left text-xs text-amber-200 font-semibold">⏩ Skip Intro (+85d)</button>` : ''}
-                  ${vid ? `<button type="button" id="ps-speed" class="p-2.5 rounded-xl bg-[#09080D] border border-white/10 text-left text-xs text-white font-semibold">⚡ Kecepatan: ${vid.playbackRate || 1}x</button>` : ''}
                 </div>
               </div>
 
               <div class="pt-3 border-t border-white/10 flex flex-wrap gap-2">
-                <button type="button" id="ps-dl" class="btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs">⬇ Unduh</button>
                 <button type="button" id="ps-share" class="btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs">🔗 Bagikan</button>
                 <button type="button" id="ps-report" class="btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs text-rose-300">🚩 Lapor Rusak</button>
               </div>
@@ -4630,7 +3074,7 @@
               const activeSrv = servers[w.serverIdx] || curSrv;
               launchMiniPlayer({
                 kind: w.kind, seriesKey: w.seriesKey, seriesTitle,
-                poster: data.poster || w.poster, epParam: w.epParam, epLabel: epNumStr,
+                poster: (item && item.poster) || w.poster, epParam: w.epParam, epLabel: epNumStr,
                 episodes: w.episodes, resumeSec: elapsedSec, preferredServer: activeSrv?.name || '',
               }, activeSrv);
             });
@@ -4680,34 +3124,13 @@
               openPlayerSettingsSheet();
             });
             body.querySelector('#ps-queue')?.addEventListener('click', openQueueSheet);
-            body.querySelector('#ps-skip-intro')?.addEventListener('click', () => {
-              if (vid) {
-                haptic(10);
-                vid.currentTime = Math.min(vid.duration || vid.currentTime + 85, vid.currentTime + 85);
-                closeBottomSheet();
-                showToast('Melompati Intro +85 detik');
-              }
-            });
-            body.querySelector('#ps-speed')?.addEventListener('click', () => {
-              if (!vid) return;
-              const speeds = [1, 1.25, 1.5, 2, 0.75];
-              const nextSpd = speeds[(speeds.indexOf(vid.playbackRate || 1) + 1) % speeds.length];
-              vid.playbackRate = nextSpd;
-              showToast(`Kecepatan putar: ${nextSpd}x`);
-              openPlayerSettingsSheet();
-            });
-            body.querySelector('#ps-dl')?.addEventListener('click', () => {
-              closeBottomSheet();
-              const dlEl = document.getElementById('dl-drawer');
-              if (dlEl) { dlEl.classList.remove('hidden'); dlEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
-            });
             body.querySelector('#ps-share')?.addEventListener('click', () => { closeBottomSheet(); shareCurrentEp(); });
             body.querySelector('#ps-report')?.addEventListener('click', async () => {
               closeBottomSheet();
               if (fbDb) {
                 try { await withTimeout(fbDb.collection('broken_reports').add({ kind: w.kind, seriesKey: w.seriesKey, title: seriesTitle, ep: epNumStr, createdAt: Date.now() }), 3000); } catch {}
               }
-              showToast('Laporan link terkirim! Coba pindah Server 2 sementara.');
+              showToast('Laporan link terkirim! Coba pindah server lain.');
             });
           },
         });
@@ -4759,8 +3182,8 @@
     const w = state.watch;
     if (!w || !Array.isArray(w.episodes) || !w.episodes.length || w.kind === 'movie') return;
     const eps = w.episodes;
-    const isXyureiTv = w.kind === 'tv';
-    const curKey = String(isXyureiTv ? (w.epParam || '1:1') : (w.kind === 'donghua' ? (w.streamData?.episode || w.epParam) : w.epParam));
+    const isTv = w.kind === 'tv';
+    const curKey = String(isTv ? (w.epParam || '1:1') : (w.epParam || '1'));
 
     const box = document.getElementById('w-ep-box');
     const strip = document.getElementById('w-ep-strip');
@@ -4772,12 +3195,8 @@
     if (tot) tot.textContent = `${eps.length} EP`;
 
     const buildBtn = (ep, cls) => {
-      const kv = String(isXyureiTv ? ep.key : (w.kind === 'donghua' ? ep.number : ep.id));
-      const numLabel = isXyureiTv
-        ? String(ep.episode || kv)
-        : w.kind === 'donghua'
-          ? String(ep.number)
-          : String(ep.episode || '').replace(/EP\s*/i, '').trim() || '1';
+      const kv = String(ep.key);
+      const numLabel = String(ep.number || ep.episode || kv);
       const active = kv === curKey;
       return `<button type="button" data-wep="${esc(kv)}" class="${cls} ${active ? 'is-active' : ''}">${active ? '▶ ' : ''}${esc(numLabel)}</button>`;
     };
@@ -4792,29 +3211,24 @@
     const activePill = strip.querySelector('.is-active');
     if (activePill) activePill.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
 
-    const curIdx = eps.findIndex((ep) => String(isXyureiTv ? ep.key : (w.kind === 'donghua' ? ep.number : ep.id)) === curKey);
+    const curIdx = eps.findIndex((ep) => String(ep.key) === curKey);
     const prevBtn = document.getElementById('btn-prev-ep');
     const nextBtn = document.getElementById('btn-next-ep');
     if (prevBtn) {
       const prevEp = curIdx > 0 ? eps[curIdx - 1] : null;
       prevBtn.disabled = !prevEp;
-      prevBtn.onclick = prevEp ? () => {
-        const pk = String(isXyureiTv ? prevEp.key : (w.kind === 'donghua' ? prevEp.number : prevEp.id));
-        openWatch({ ...w, epParam: pk });
-      } : null;
+      prevBtn.onclick = prevEp ? () => openWatch({ ...w, epParam: String(prevEp.key) }) : null;
     }
     if (nextBtn) {
       const nextEp = curIdx >= 0 && curIdx < eps.length - 1 ? eps[curIdx + 1] : null;
       nextBtn.disabled = !nextEp;
-      nextBtn.onclick = nextEp ? () => {
-        const nk = String(isXyureiTv ? nextEp.key : (w.kind === 'donghua' ? nextEp.number : nextEp.id));
-        openWatch({ ...w, epParam: nk });
-      } : null;
+      nextBtn.onclick = nextEp ? () => openWatch({ ...w, epParam: String(nextEp.key) }) : null;
     }
 
     const expBtn = document.getElementById('btn-expand-eps');
     if (expBtn) expBtn.onclick = () => { full.classList.toggle('hidden'); };
   }
+
 
   // ==================== 11. FAVORIT, RIWAYAT & PROFIL ====================
   function renderLoginPrompt(title, subtitle) {
@@ -5849,6 +4263,7 @@
     mountFloatingQuickHub();
     renderTopProfile();
     icons();
+    hydrateCatalogIndexFromSupabase().then(() => { if (state.route === 'home') renderHome(); });
     renderHome();
   }
 
