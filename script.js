@@ -446,9 +446,9 @@
     },
   };
 
-  const IDLIX_STREAM_CONFIG = {
-    defaultBaseUrl: 'https://yahosting.py-ynz.my.id',
-    timeoutMs: 11000,
+  const MOVIEBOX_STREAM_CONFIG = {
+    defaultBaseUrl: '',
+    timeoutMs: 12000,
     getBaseUrl() {
       const saved = String(loadJSON('7h_v3_idlix_backend', '') || '').trim().replace(/\/+$/, '');
       return saved || this.defaultBaseUrl;
@@ -458,10 +458,10 @@
     },
   };
 
-  async function fetchIdlixCleanStream({ title, kind = 'movie', season = 1, episode = 1 }) {
-    const base = IDLIX_STREAM_CONFIG.getBaseUrl();
+  async function fetchMovieBoxStream({ title, kind = 'movie', season = 1, episode = 1 }) {
+    const base = MOVIEBOX_STREAM_CONFIG.getBaseUrl();
     if (!base || !title) return null;
-    const key = IDLIX_STREAM_CONFIG.getApiKey();
+    const key = MOVIEBOX_STREAM_CONFIG.getApiKey();
     const qs = new URLSearchParams({
       title: String(title).trim(),
       kind: kind === 'tv' ? 'tv' : 'movie',
@@ -469,22 +469,21 @@
       episode: String(episode || 1),
     });
     if (key) qs.set('key', key);
-    const cacheKey = `idlix:${base}:${qs.toString()}`;
+    const cacheKey = `mbstream:${base}:${qs.toString()}`;
     if (apiCache.has(cacheKey)) return apiCache.get(cacheKey);
     try {
       const res = await fetchJsonWithTimeout(
-        `${base}/api/idlix/stream?${qs.toString()}`,
-        IDLIX_STREAM_CONFIG.timeoutMs,
-        'IDLIX stream error'
+        `${base}/api/moviebox/stream?${qs.toString()}`,
+        MOVIEBOX_STREAM_CONFIG.timeoutMs,
+        'MovieBox stream error'
       );
-      if (res && res.m3u8_url) {
+      if (res && res.stream_url) {
         apiCache.set(cacheKey, res);
         return res;
       }
     } catch {}
     return null;
   }
-
 
   const MOVIE_GENRES = [
     { id: 0, name: 'Semua' },
@@ -4172,41 +4171,30 @@
           parsedEp = Math.max(1, parseInt(parts[1], 10) || 1);
         }
         data = { title: w.seriesTitle, poster: w.poster };
-        const baseSrv = IDLIX_STREAM_CONFIG.getBaseUrl();
-        const keySrv = IDLIX_STREAM_CONFIG.getApiKey();
-        const qsFallback = new URLSearchParams({
-          title: String(w.seriesTitle || '').trim(),
-          kind: w.kind === 'tv' ? 'tv' : 'movie',
-          season: String(parsedSeason || 1),
-          episode: String(parsedEp || 1),
-        });
-        if (keySrv) qsFallback.set('key', keySrv);
-        const idlixEntry = {
-          name: 'IDLIX HLS (Tanpa Iklan)',
-          url: `${baseSrv}/api/idlix/stream?${qsFallback.toString()}`,
-          subtitle: '',
-          kind: 'idlix-auto',
-        };
-        try {
-          const idlixClean = await fetchIdlixCleanStream({
-            title: w.seriesTitle,
-            kind: w.kind,
-            season: parsedSeason,
-            episode: parsedEp,
-          });
-          if (idlixClean && idlixClean.m3u8_url) {
-            data.m3u8_url = idlixClean.m3u8_url;
-            if (idlixClean.subtitle_url) data.subtitle_url = idlixClean.subtitle_url;
-            idlixEntry.url = idlixClean.m3u8_url;
-            idlixEntry.subtitle = idlixClean.subtitle_url || '';
-            idlixEntry.kind = 'hls';
-          }
-        } catch {}
         servers = [
-          idlixEntry,
           { name: 'Server 1 (HD)', url: MOVIE_API_CONFIG.endpoints.playerUrl(w.seriesKey, w.kind, parsedSeason, parsedEp, 1), kind: 'iframe' },
           { name: 'Server 2 (Backup)', url: MOVIE_API_CONFIG.endpoints.playerUrl(w.seriesKey, w.kind, parsedSeason, parsedEp, 2), kind: 'iframe' },
         ];
+        if (MOVIEBOX_STREAM_CONFIG.getBaseUrl()) {
+          try {
+            const mbClean = await fetchMovieBoxStream({
+              title: w.seriesTitle,
+              kind: w.kind,
+              season: parsedSeason,
+              episode: parsedEp,
+            });
+            if (mbClean && mbClean.stream_url) {
+              data.m3u8_url = mbClean.stream_url;
+              if (mbClean.subtitle_url) data.subtitle_url = mbClean.subtitle_url;
+              servers.unshift({
+                name: 'MovieBox Direct',
+                url: mbClean.stream_url,
+                subtitle: mbClean.subtitle_url || '',
+                kind: 'hls',
+              });
+            }
+          } catch {}
+        }
       } else {
         const path = w.kind === 'donghua' ? API_CONFIG.endpoints.donghuaStream(w.seriesKey, w.epParam) : API_CONFIG.endpoints.animeStream(w.epParam);
         data = await apiGet(path);
@@ -4419,24 +4407,7 @@
           stage.innerHTML = `<div class="w-full h-full flex items-center justify-center text-sm text-[#A6A0B8] p-6">Server tidak tersedia untuk episode ini.</div>`;
           return;
         }
-        if (srv.kind === 'idlix-auto' && srv.url) {
-          stage.innerHTML = `<div class="w-full h-full flex flex-col items-center justify-center gap-2 text-xs text-purple-200 p-6"><span>Menghubungkan ke server IDLIX bebas iklan...</span></div>`;
-          try {
-            const rawResp = await fetchJsonWithTimeout(srv.url, IDLIX_STREAM_CONFIG.timeoutMs, 'IDLIX stream error');
-            const payload = (rawResp && typeof rawResp.result === 'object' && rawResp.result !== null) ? rawResp.result : rawResp;
-            if (payload && payload.m3u8_url) {
-              await mountWatchStage({
-                name: srv.name,
-                url: payload.m3u8_url,
-                subtitle: payload.subtitle_url || '',
-                kind: 'hls',
-              });
-              return;
-            }
-          } catch {}
-          stage.innerHTML = `<div class="w-full h-full flex flex-col items-center justify-center gap-2 text-center p-6"><div class="text-xs text-[#EEEEEE] font-semibold">Stream IDLIX belum tersedia untuk judul ini atau URL backend di Profil belum sesuai.</div><div class="text-[11px] text-[#A6A0B8]">Pilih <strong>Server 1 (HD)</strong> atau periksa URL tunnel di menu <strong>Profil</strong>.</div></div>`;
-          return;
-        }
+
         if (srv.kind === 'hls' && srv.url) {
           stage.innerHTML = `
             <video id="watch-video" controls playsinline autoplay crossorigin="anonymous" class="w-full h-full bg-black">
@@ -5349,9 +5320,9 @@
             </div>
 
             <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
-              <div class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Server IDLIX Bebas Iklan &amp; Cadangan Data</div>
+              <div class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Server MovieBox Stream (Opsional) &amp; Cadangan Data</div>
               <form id="idlix-backend-form" class="flex flex-col sm:flex-row gap-2">
-                <input id="inp-idlix-url" type="url" value="${esc(IDLIX_STREAM_CONFIG.getBaseUrl())}" placeholder="https://xxxx.trycloudflare.com" class="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#09080D] border border-white/12 text-xs text-white font-mono-code" />
+                <input id="inp-idlix-url" type="url" value="${esc(MOVIEBOX_STREAM_CONFIG.getBaseUrl())}" placeholder="https://url-server-moviebox.example" class="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#09080D] border border-white/12 text-xs text-white font-mono-code" />
                 <div class="flex gap-2">
                   <button type="submit" class="btn-primary !min-h-[38px] !py-1 !px-3.5 !text-xs">Simpan Server</button>
                   <button type="button" id="btn-ping-idlix" class="btn-secondary !min-h-[38px] !py-1 !px-3 !text-xs">Cek Koneksi</button>
@@ -5525,18 +5496,18 @@
       if (!raw || !raw.startsWith('http')) { showToast('Masukkan URL server http/https yang valid.'); return; }
       saveJSON('7h_v3_idlix_backend', raw);
       apiCache.clear();
-      showToast('Server IDLIX disimpan!');
+      showToast('Server MovieBox disimpan!');
     });
 
     document.getElementById('btn-ping-idlix')?.addEventListener('click', async () => {
-      const base = IDLIX_STREAM_CONFIG.getBaseUrl();
-      showToast('Mengecek server IDLIX...');
+      const base = MOVIEBOX_STREAM_CONFIG.getBaseUrl();
+      showToast('Mengecek server MovieBox...');
       try {
-        const res = await fetchJsonWithTimeout(`${base}/api/idlix/health`, 6000, 'Offline');
-        if (res && res.status) showToast(`Server IDLIX Online! (${res.base_url || base})`);
+        const res = await fetchJsonWithTimeout(`${base}/api/moviebox/health`, 6000, 'Offline');
+        if (res && res.status) showToast(`Server MovieBox Online! (${res.provider || base})`);
         else showToast('Server merespons tapi status belum aktif.');
       } catch {
-        showToast('Server IDLIX belum aktif. Cek URL tunnel di Profil.');
+        showToast('Server MovieBox belum aktif atau URL belum diisi di Profil.');
       }
     });
 
