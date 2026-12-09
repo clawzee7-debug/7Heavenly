@@ -639,6 +639,53 @@
     timeoutMs: 18000,
   };
 
+  // Backend Proxy Cloudflare Workers (isi baseUrl dengan URL worker kamu agar semua user otomatis bebas iklan)
+  const PROXY_CONFIG = {
+    baseUrl: 'https://heavenly.clawzee7.workers.dev/',
+    timeoutMs: 12000,
+  };
+
+  function getProxyBaseUrl() {
+    const raw = (PROXY_CONFIG.baseUrl || loadJSON('7h_v3_proxy_url', '') || '').trim();
+    return raw ? raw.replace(/\/+$/, '') : '';
+  }
+
+  function wrapStreamWithProxy(url, referer = '') {
+    const base = getProxyBaseUrl();
+    const clean = String(url || '').trim();
+    if (!base || !clean || clean.startsWith(base)) return clean;
+    const qs = new URLSearchParams();
+    qs.set('url', clean);
+    if (referer) qs.set('referer', referer);
+    return `${base}/proxy?${qs.toString()}`;
+  }
+
+  async function resolveStreamViaProxy({ imdb = '', kind = 'movie', season = 1, episode = 1, embed = '' } = {}) {
+    const base = getProxyBaseUrl();
+    if (!base) return null;
+    const qs = new URLSearchParams();
+    if (imdb) qs.set('imdb', imdb);
+    qs.set('type', kind === 'tv' ? 'tv' : 'movie');
+    if (kind === 'tv') {
+      qs.set('season', String(season));
+      qs.set('episode', String(episode));
+    }
+    if (embed) qs.set('embed', embed);
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), PROXY_CONFIG.timeoutMs);
+    try {
+      const res = await fetch(`${base}/resolve?${qs.toString()}`, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+      if (!res.ok) return null;
+      const j = await res.json();
+      if (j && j.ok && j.proxiedUrl) return j;
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
   // Live API untuk Donghua (Odysee, Rumble, Dailymotion, OK.ru) & Anime (AnimeIndo)
   const API_CONFIG = {
     baseUrl: 'https://api.xyurei.biz.id/api',
@@ -938,7 +985,9 @@
     if (!cleanUrl) return [];
     if (subCuesCache.has(cleanUrl)) return subCuesCache.get(cleanUrl);
 
+    const proxyBase = getProxyBaseUrl();
     const attempts = [
+      ...(proxyBase ? [`${proxyBase}/sub?url=${encodeURIComponent(cleanUrl)}`] : []),
       cleanUrl,
       `https://corsproxy.io/?url=${encodeURIComponent(cleanUrl)}`,
       `https://api.allorigins.win/raw?url=${encodeURIComponent(cleanUrl)}`,
@@ -1030,9 +1079,23 @@
 
     // 1. Direct video (.mp4 / .m3u8) di Supabase selalu jadi prioritas utama
     if (primaryUrl && (isDirectHls || isDirectMp4)) {
-      addSrv('Direct HD · Bebas Iklan', primaryUrl, isDirectHls ? 'hls' : 'mp4');
+      addSrv('Direct HD · Bebas Iklan', wrapStreamWithProxy(primaryUrl), isDirectHls ? 'hls' : 'mp4');
     } else if (primaryUrl && !isDeadEmbed && !/vidsrc\.pk/i.test(primaryUrl)) {
       addSrv('Server Supabase', primaryUrl, 'iframe');
+    }
+
+    // 1B. Jika Cloudflare Worker Proxy aktif -> tambahkan Direct Proxy HD bebas iklan di urutan teratas
+    if (getProxyBaseUrl() && imdbId && !(primaryUrl && (isDirectHls || isDirectMp4))) {
+      servers.unshift({
+        name: '⚡ Proxy HD · Bebas Iklan',
+        url: `${getProxyBaseUrl()}/resolve`,
+        kind: 'proxy-resolve',
+        imdb: imdbId,
+        mediaKind: kind === 'tv' ? 'tv' : 'movie',
+        season,
+        episode,
+        subtitle: subIndoUrl,
+      });
     }
 
     const encSub = subIndoUrl ? encodeURIComponent(subIndoUrl) : '';
@@ -2652,7 +2715,7 @@
 
   function pickSubIndoServer(servers) {
     if (!Array.isArray(servers) || !servers.length) return 0;
-    const directIdx = servers.findIndex((s) => s.kind === 'hls' || s.kind === 'mp4');
+    const directIdx = servers.findIndex((s) => s.kind === 'hls' || s.kind === 'mp4' || s.kind === 'proxy-resolve');
     if (directIdx >= 0) return directIdx;
     const odyRumbleIdx = servers.findIndex((s) => /odysee|rumble|dailymotion|indo|sub/i.test(s.name || ''));
     if (odyRumbleIdx >= 0) return odyRumbleIdx;
@@ -2795,7 +2858,6 @@
     scheduleDay: 'monday',
     roomId: '',
     autoNext: loadJSON('7h_v3_autonext', true),
-    antiPopup: loadJSON('7h_v3_antipopup', true),
     lightsOff: false,
     screenLock: false,
     detail: null,
@@ -5478,15 +5540,12 @@
           <section id="srv-drawer" class="panel-box p-3.5 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="font-mono-code text-[11px] uppercase text-[#A6A0B8]">Pilih Server (${servers.length})</span>
-              <div class="flex items-center gap-2.5">
-                <button type="button" id="btn-toggle-antipopup" class="px-2.5 py-1 rounded-md border font-mono-code text-[10px] font-semibold transition-colors ${state.antiPopup ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' : 'bg-white/5 border-white/15 text-[#A6A0B8]'}">🛡️ Anti-Popup: ${state.antiPopup ? 'ON' : 'OFF'}</button>
-                <a id="srv-external-open" href="${esc(curSrv ? curSrv.url : '#')}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-purple-300 hover:text-white underline">Tab Baru ↗</a>
-              </div>
+              <a id="srv-external-open" href="${esc(curSrv ? curSrv.url : '#')}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-purple-300 hover:text-white underline">Tab Baru ↗</a>
             </div>
             <div id="srv-bar" class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
               ${servers.map((s, i) => `<button type="button" data-si="${i}" class="srv-btn ${i === w.serverIdx ? 'is-active' : ''}">${esc(s.name || `Server ${i + 1}`)}</button>`).join('')}
             </div>
-            <p class="text-[11px] text-[#726C85] leading-snug">Subtitle otomatis ada di tombol <strong class="text-purple-300">CC</strong> pojok kanan atas layar video. Jika ada server terblokir sandbox, pindah server atau matikan Anti-Popup.</p>
+            <p class="text-[11px] text-[#726C85] leading-snug">Subtitle otomatis ada di tombol <strong class="text-purple-300">CC</strong> pojok kanan atas layar video. Untuk streaming tanpa iklan, aktifkan Backend Proxy di Pengaturan.</p>
           </section>` : ''}
 
           <section id="dl-drawer" class="hidden panel-box p-4 space-y-2.5">
@@ -5560,6 +5619,51 @@
           return;
         }
 
+        if (srv.kind === 'proxy-resolve') {
+          stage.innerHTML = `
+            <div class="w-full h-full flex flex-col items-center justify-center gap-2.5 text-center p-6 bg-[#07060B]">
+              <div class="w-8 h-8 rounded-full border-2 border-purple-400 border-t-transparent animate-spin"></div>
+              <div class="text-xs font-semibold text-white">Mengambil stream bebas iklan via Proxy...</div>
+              <div class="text-[11px] text-[#A6A0B8]">Otomatis pindah ke server backup jika belum tersedia</div>
+            </div>
+          `;
+          const resolved = await resolveStreamViaProxy({
+            imdb: srv.imdb || detectedImdb,
+            kind: srv.mediaKind || w.kind,
+            season: srv.season || parsedSeason,
+            episode: srv.episode || parsedEp,
+            embed: srv.embed || '',
+          });
+          if (state.route !== 'watch' || state.watch !== w) return;
+          if (resolved && resolved.proxiedUrl) {
+            const resolvedSrv = {
+              ...srv,
+              kind: resolved.kind === 'mp4' ? 'mp4' : 'hls',
+              url: resolved.proxiedUrl,
+              name: `⚡ ${resolved.provider || 'Proxy HD'} · Bebas Iklan`,
+            };
+            const badge = document.getElementById('active-srv-badge');
+            if (badge) badge.textContent = resolvedSrv.name.slice(0, 28);
+            showToast(`Bebas Iklan aktif (${resolved.provider || 'Proxy HD'})!`);
+            return mountWatchStage(resolvedSrv);
+          }
+          // Seamless fallback ke server berikutnya (VidFast / VidSrc.party / VidSrc.pk)
+          const fbIdx = servers.findIndex((s) => s.kind !== 'proxy-resolve');
+          if (fbIdx >= 0) {
+            w.serverIdx = fbIdx;
+            const fbSrv = servers[fbIdx];
+            const badge = document.getElementById('active-srv-badge');
+            if (badge) badge.textContent = (fbSrv.name || 'HD').slice(0, 26);
+            document.querySelectorAll('#srv-bar [data-si]').forEach((b) =>
+              b.classList.toggle('is-active', parseInt(b.dataset.si, 10) === fbIdx)
+            );
+            showToast(`Direct .m3u8 kosong, beralih ke ${fbSrv.name}`);
+            return mountWatchStage(fbSrv);
+          }
+          stage.innerHTML = `<div class="w-full h-full flex items-center justify-center text-sm text-[#A6A0B8] p-6">Stream belum tersedia untuk judul ini.</div>`;
+          return;
+        }
+
         if (srv.kind === 'mp4' && srv.url) {
           stage.innerHTML = `<video id="watch-video" src="${esc(srv.url)}" controls playsinline autoplay crossorigin="anonymous" class="w-full h-full bg-black"></video>`;
           const extLink = document.getElementById('srv-external-open');
@@ -5614,6 +5718,13 @@
 
           if (window.Hls && window.Hls.isSupported()) {
             activeHls = new window.Hls();
+            let retriedProxy = false;
+            activeHls.on(window.Hls.Events.ERROR, (_ev, errData) => {
+              if (!retriedProxy && errData && errData.fatal && getProxyBaseUrl() && !String(srv.url).startsWith(getProxyBaseUrl())) {
+                retriedProxy = true;
+                activeHls.loadSource(wrapStreamWithProxy(srv.url));
+              }
+            });
             activeHls.loadSource(srv.url);
             activeHls.attachMedia(video);
           } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -5621,28 +5732,13 @@
           }
           return;
         }
-        const isSafeNativeEmbed = /odysee\.com|rumble\.com|dailymotion\.com|ok\.ru|youtube\.com|vimeo\.com/i.test(srv.url || '');
-        const sandboxAttr = (state.antiPopup && isXyurei && !isSafeNativeEmbed) ? 'sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"' : '';
-        stage.innerHTML = `<iframe id="watch-iframe" src="${esc(appendStartTime(srv.url, w.resumeSec))}" title="${esc(seriesTitle)}" ${sandboxAttr} class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="origin"></iframe>`;
+        stage.innerHTML = `<iframe id="watch-iframe" src="${esc(appendStartTime(srv.url, w.resumeSec))}" title="${esc(seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="origin"></iframe>`;
         const extLink = document.getElementById('srv-external-open');
         if (extLink && srv.url) extLink.href = srv.url;
       }
 
       applyAmbientColorFromPoster(data.poster || w.poster, seriesTitle);
       mountWatchStage(curSrv);
-
-      const antiPopBtn = document.getElementById('btn-toggle-antipopup');
-      if (antiPopBtn) {
-        antiPopBtn.addEventListener('click', () => {
-          state.antiPopup = !state.antiPopup;
-          saveJSON('7h_v3_antipopup', state.antiPopup);
-          antiPopBtn.textContent = `🛡️ Anti-Popup: ${state.antiPopup ? 'ON' : 'OFF'}`;
-          antiPopBtn.className = `px-2.5 py-1 rounded-md border font-mono-code text-[10px] font-semibold transition-colors ${state.antiPopup ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' : 'bg-white/5 border-white/15 text-[#A6A0B8]'}`;
-          const activeSrv = servers[w.serverIdx] || curSrv;
-          mountWatchStage(activeSrv);
-          showToast(state.antiPopup ? 'Anti-Popup aktif (tab iklan diblokir)' : 'Anti-Popup dimatikan untuk server ini');
-        });
-      }
 
       // ==================== IN-PLAYER PRECISION AUTO-SYNC CC ENGINE ====================
       (() => {
@@ -6859,15 +6955,71 @@
 
   function renderSettingsPage() {
     const root = document.getElementById('app-content');
-    root.innerHTML = `<section class="panel-box p-5 max-w-3xl mx-auto">
-      <h1 class="text-2xl font-bold">Pengaturan</h1>
+    const curProxy = getProxyBaseUrl();
+    root.innerHTML = `<section class="panel-box p-5 sm:p-6 max-w-3xl mx-auto space-y-6">
+      <h1 class="text-2xl font-bold text-white">Pengaturan</h1>
       ${renderThemeSettings()}
-      <label class="mt-5 flex items-center gap-2"><input id="settings-low-data" type="checkbox" ${loadJSON(KEYS.lowData, false) ? 'checked' : ''}> Mode Hemat Data</label>
-      <button type="button" id="settings-profile" class="btn-secondary mt-5">Profil &amp; Akun</button>
+
+      <div class="pt-5 border-t border-white/10 space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <div class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Backend Proxy (Bebas Iklan)</div>
+            <p class="text-xs text-[#A6A0B8] mt-0.5">Tempel URL Cloudflare Worker (<code class="text-purple-200">worker.js</code>) untuk aktifkan Direct .m3u8 Proxy &amp; Subtitle cepat.</p>
+          </div>
+          <span id="proxy-status-badge" class="px-2 py-0.5 rounded font-mono-code text-[10px] font-bold ${curProxy ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40' : 'bg-white/5 text-[#A6A0B8] border border-white/10'}">${curProxy ? 'AKTIF' : 'BELUM DIISI'}</span>
+        </div>
+        <form id="settings-proxy-form" class="flex flex-col sm:flex-row gap-2">
+          <input id="settings-proxy-inp" type="url" value="${esc(curProxy)}" placeholder="https://7heavenly-proxy.namalu.workers.dev" class="flex-1 min-h-[40px] px-3.5 py-2 rounded-lg bg-[#0B0A0F] border border-white/15 focus:border-purple-400 text-xs sm:text-sm text-white placeholder:text-[#726C85]" />
+          <div class="flex gap-2">
+            <button type="submit" class="btn-primary !min-h-[40px] !py-1 !px-4 !text-xs">Simpan &amp; Tes</button>
+            ${curProxy ? `<button type="button" id="settings-proxy-clr" class="btn-secondary !min-h-[40px] !py-1 !px-3 !text-xs text-rose-300">Hapus</button>` : ''}
+          </div>
+        </form>
+      </div>
+
+      <div class="pt-5 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+        <label class="flex items-center gap-2 text-sm text-[#EEEEEE] cursor-pointer"><input id="settings-low-data" type="checkbox" class="accent-purple-600" ${loadJSON(KEYS.lowData, false) ? 'checked' : ''}> Mode Hemat Data</label>
+        <button type="button" id="settings-profile" class="btn-secondary !text-xs">Profil &amp; Akun →</button>
+      </div>
     </section>`;
     bindThemeSettings(root, renderSettingsPage);
     root.querySelector('#settings-low-data').onchange = (event) => applyLowDataMode(event.target.checked);
     root.querySelector('#settings-profile').onclick = () => navigate('profile');
+
+    root.querySelector('#settings-proxy-clr')?.addEventListener('click', () => {
+      saveJSON('7h_v3_proxy_url', '');
+      showToast('URL Backend Proxy dihapus.');
+      renderSettingsPage();
+    });
+
+    root.querySelector('#settings-proxy-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const raw = String(root.querySelector('#settings-proxy-inp')?.value || '').trim().replace(/\/+$/, '');
+      if (!raw) {
+        saveJSON('7h_v3_proxy_url', '');
+        renderSettingsPage();
+        return;
+      }
+      const badge = root.querySelector('#proxy-status-badge');
+      if (badge) badge.textContent = 'MENGUJI...';
+      try {
+        const res = await fetch(`${raw}/health`, { headers: { Accept: 'application/json' } });
+        const j = await res.json();
+        if (res.ok && j && j.ok) {
+          saveJSON('7h_v3_proxy_url', raw);
+          showToast('Backend Proxy tersambung! Direct HD Bebas Iklan aktif.');
+          renderSettingsPage();
+          return;
+        }
+        throw new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        if (badge) {
+          badge.textContent = 'GAGAL';
+          badge.className = 'px-2 py-0.5 rounded font-mono-code text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-400/40';
+        }
+        showToast(`Gagal terhubung ke Proxy (${err.message || 'cek URL worker'}).`);
+      }
+    });
   }
 
   function renderProfilePage() {
