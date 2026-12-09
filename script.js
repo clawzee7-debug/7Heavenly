@@ -732,8 +732,13 @@
           </div>
           <div id="home-rec-grid" class="flex sm:grid sm:grid-cols-3 md:grid-cols-6 gap-3 overflow-x-auto no-scrollbar pb-1">
             ${recommended.map((it) => renderMobilePortraitCard({
-              kind: it.kind === 'anime' ? 'anime-query' : 'donghua',
-              key: it.query, title: it.title, poster: '', year: it.year, genre: it.genres[0], rating: it.rating,
+              kind: it.query ? (it.kind === 'anime' ? 'anime-query' : 'donghua') : (it.kind || 'donghua'),
+              key: it.query || it.key,
+              title: cleanDonghuaTitle(it.title),
+              poster: it.poster || '',
+              year: it.year || 'HD',
+              genre: Array.isArray(it.genres) ? it.genres[0] : (it.genre ? String(it.genre).split(',')[0].trim() : ''),
+              rating: it.rating && Number(it.rating) > 0 ? Number(it.rating).toFixed(1) : '',
             })).join('')}
           </div>
         </section>
@@ -837,13 +842,24 @@
     function drawHomeAnime() {
       const box = document.getElementById('home-anime-grid');
       if (!box) return;
-      const sorted = [...animeList].sort((a, b) => (state.animeSort === 'rating' ? b.rating - a.rating : b.pop - a.pop));
-      box.innerHTML = sorted.slice(0, 8).map((it) => renderMobilePortraitCard({
-        kind: 'anime-query', key: it.query, title: it.title, poster: '', year: it.year, genre: it.genres[0], rating: it.rating,
-      }, 'w-[126px] sm:w-auto')).join('');
+      const sourceArr = animeList.length ? animeList : CATALOG_INDEX.slice(0, 8);
+      const sorted = [...sourceArr].sort((a, b) => (state.animeSort === 'rating' ? (Number(b.rating) || 0) - (Number(a.rating) || 0) : (Number(b.pop) || 0) - (Number(a.pop) || 0)));
+      box.innerHTML = sorted.slice(0, 8).map((it) => {
+        const gLabel = Array.isArray(it.genres) ? it.genres[0] : (it.genre ? String(it.genre).split(',')[0].trim() : 'Anime');
+        const cKind = it.query ? 'anime-query' : (it.kind || 'anime');
+        const cKey = it.query || it.key;
+        return renderMobilePortraitCard({
+          kind: cKind,
+          key: cKey,
+          title: cleanDonghuaTitle(it.title),
+          poster: it.poster || '',
+          year: it.year || 'HD',
+          genre: gLabel,
+          rating: it.rating && Number(it.rating) > 0 ? Number(it.rating).toFixed(1) : '',
+        }, 'w-[126px] sm:w-auto');
+      }).join('');
       wireCards(box);
     }
-
     document.getElementById('home-anime-sort')?.addEventListener('change', (e) => { state.animeSort = e.target.value; drawHomeAnime(); });
     drawHomeAnime();
     root.querySelectorAll('[data-mood-q]').forEach((b) => b.addEventListener('click', () => navigate('search', { query: b.dataset.moodQ })));
@@ -4264,7 +4280,7 @@
     renderTopProfile();
     icons();
     renderHome();
-    hydrateCatalogIndexFromSupabase().then(() => { if (state.route === 'home') renderHome(); });
+    hydrateCatalogIndexFromSupabase().then(() => { if (state.route === 'home') renderHome(); }).catch(() => {});
   }
 
   window.__7H = Object.freeze({
