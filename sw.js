@@ -1,4 +1,4 @@
-const CACHE_NAME = '7heavenly-shell-v30';
+const CACHE_NAME = '7heavenly-shell-v32';
 const SHELL_ASSETS = ['./', './index.html', './style.css', './cinema.css', './script.js', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
