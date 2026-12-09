@@ -386,6 +386,35 @@
     timeoutMs: 18000,
   };
 
+  const MOVIE_API_CONFIG = {
+    baseUrl: 'https://onjjjqsogptcshmteany.supabase.co',
+    endpoints: {
+      movies: (page = 1) => `/sb/movie/latest?page=${page}`,
+      trendingMovies: (page = 1) => `/sb/movie/trending?page=${page}`,
+      popularMovies: (page = 1) => `/sb/movie/popular?page=${page}`,
+      tv: (page = 1) => `/sb/tv/popular?page=${page}`,
+      trendingTv: (page = 1) => `/sb/tv/trending?page=${page}`,
+      topRatedTv: (page = 1) => `/sb/tv/top_rated?page=${page}`,
+      genres: (type = 'movie') => `/sb/genre?type=${encodeURIComponent(type)}`,
+      byGenre: (id, type = 'movie', page = 1) => `/sb/genre?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}&page=${page}`,
+      search: (q, type = 'multi', page = 1) => `/sb/search?q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}&page=${page}`,
+      detail: (kind, id) => `/sb/detail?id=${encodeURIComponent(id)}&type=${encodeURIComponent(kind === 'tv' ? 'tv' : 'movie')}`,
+      season: (id, season = 1) => `/sb/season?id=${encodeURIComponent(id)}&season=${encodeURIComponent(season)}`,
+      playerUrl: (id, kind = 'movie', season = 1, episode = 1, server = 1) => {
+        const cleanId = String(id || '').replace(/^imdb:/i, '').trim();
+        const ttMatch = cleanId.match(/tt\d+/i);
+        if (kind === 'tv') {
+          return ttMatch
+            ? `https://vidsrc.cc/v2/embed/tv/${ttMatch[0]}/${season}/${episode}`
+            : `https://vidsrc.cc/v2/embed/tv/${encodeURIComponent(cleanId)}/${season}/${episode}`;
+        }
+        return ttMatch
+          ? `https://vidsrc.cc/v2/embed/movie/${ttMatch[0]}`
+          : `https://vidsrc.cc/v2/embed/movie/${encodeURIComponent(cleanId)}`;
+      },
+    },
+  };
+
   function isSupabaseConfigured() {
     return (
       Boolean(SUPABASE_CONFIG.url) &&
@@ -671,16 +700,32 @@
     const qMatch = pStr.match(/[?&]q=([^&]+)/);
     const searchQ = qMatch ? decodeURIComponent(qMatch[1]) : '';
     const idMatch = pStr.match(/[?&]id=([^&]+)/);
+    const genreMatch = pStr.match(/[?&]id=(\d+)/);
+    const pageMatch = pStr.match(/[?&]page=(\d+)/);
+    const pageNum = Math.max(1, parseInt(pageMatch?.[1] || '1', 10) || 1);
+    const perPage = 20;
+    const offset = (pageNum - 1) * perPage;
+
     if (pStr.includes('/detail') && idMatch) {
       const item = await fetchCatalogItemByKey('movie', decodeURIComponent(idMatch[1]));
       return item || { id: idMatch[1], title: 'Catalog Item', poster: '', overview: '' };
     }
-    const isTv = /[?&]type=tv\b/i.test(pStr);
+
+    let genreName = '';
+    if (pStr.includes('/genre') && genreMatch) {
+      const gid = parseInt(genreMatch[1], 10) || 0;
+      const gObj = MOVIE_GENRES.find((g) => g.id === gid);
+      if (gObj && gObj.id > 0) genreName = gObj.name;
+    }
+
+    const isTv = /[?&]type=tv\b/i.test(pStr) || pStr.includes('/tv/');
     const rows = await supabaseSelect({
       mediaType: isTv ? ['series', 'tv'] : 'movie',
       search: searchQ,
+      genre: genreName,
       orderBy: pStr.includes('latest') || pStr.includes('now_playing') ? 'id.desc' : 'rating.desc.nullslast,id.desc',
-      limit: 30,
+      limit: perPage,
+      offset,
       force: Boolean(opts.force),
     });
     return { results: rows };
