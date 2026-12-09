@@ -421,9 +421,9 @@
         const ttMatch = cleanId.match(/tt\d+/i);
         const targetId = ttMatch ? ttMatch[0] : encodeURIComponent(cleanId);
         if (kind === 'tv') {
-          return `https://vidsrcme.ru/embed/tv/${targetId}/${season}/${episode}?ds_lang=id`;
+          return `https://player.xxiku.com/embed/tv/${targetId}/${season}/${episode}`;
         }
-        return `https://vidsrcme.ru/embed/movie/${targetId}?ds_lang=id`;
+        return `https://player.xxiku.com/embed/movie/${targetId}`;
       },
     },
   };
@@ -489,6 +489,38 @@
     };
   }
 
+  const indoSubCache = new Map();
+
+  async function fetchIndoSubtitleUrl(imdbId, kind = 'movie', season = 1, episode = 1) {
+    const cleanImdb = String(imdbId || '').match(/tt\d+/i)?.[0] || '';
+    if (!cleanImdb) return '';
+    const cacheKey = `${kind}:${cleanImdb}:${season}:${episode}`;
+    if (indoSubCache.has(cacheKey)) return indoSubCache.get(cacheKey);
+
+    const path = kind === 'tv'
+      ? `https://opensubtitles-v3.strem.io/subtitles/series/${cleanImdb}:${season}:${episode}.json`
+      : `https://opensubtitles-v3.strem.io/subtitles/movie/${cleanImdb}.json`;
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const res = await fetch(path, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+      if (!res.ok) { indoSubCache.set(cacheKey, ''); return ''; }
+      const json = await res.json();
+      const subs = Array.isArray(json?.subtitles) ? json.subtitles : [];
+      const pick = subs.find((s) => /^(ind|id|may|msa)$/i.test(String(s.lang || '')))
+        || subs.find((s) => /indones/i.test(String(s.lang || s.id || '')));
+      const foundUrl = (pick && pick.url && /^https?:\/\//i.test(pick.url)) ? pick.url : '';
+      indoSubCache.set(cacheKey, foundUrl);
+      return foundUrl;
+    } catch {
+      indoSubCache.set(cacheKey, '');
+      return '';
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function buildCatalogServers(itemOrRow, opts = {}) {
     const item = itemOrRow && itemOrRow.sourceKey !== undefined ? itemOrRow : normalizeCatalogRow(itemOrRow);
     const primaryUrl = String((item && (item.streamUrl || item.raw?.stream_url)) || '').trim();
@@ -497,6 +529,7 @@
     const kind = (opts && opts.kind) || (item && item.kind) || 'movie';
     const season = Math.max(1, parseInt(opts.season, 10) || 1);
     const episode = Math.max(1, parseInt(opts.episode, 10) || 1);
+    const subIndoUrl = String((opts && opts.subIndoUrl) || '').trim();
 
     const ttMatch = (
       extId.match(/tt\d+/i) ||
@@ -515,15 +548,15 @@
       const clean = String(url || '').trim();
       if (!clean || seenUrls.has(clean)) return;
       seenUrls.add(clean);
-      servers.push({ name, url: clean, kind: srvKind });
+      servers.push({ name, url: clean, kind: srvKind, subtitle: subIndoUrl });
     };
 
     const isDirectHls = /\.m3u8(\?|$)/i.test(primaryUrl);
     const isDirectMp4 = /\.(mp4|webm|mkv)(\?|$)/i.test(primaryUrl);
-    const isBrokenVidsrcCc = /(?:^https?:\/\/)?(?:www\.)?vidsrc\.cc\b/i.test(primaryUrl);
+    const isDeadEmbed = /(?:vidsrc\.cc|vidsrcme\.ru)\b/i.test(primaryUrl);
 
-    // 1. Jika Supabase punya direct video (.mp4 / .m3u8) atau URL custom non-vidsrc.cc, jadikan Server 1
-    if (primaryUrl && !isBrokenVidsrcCc) {
+    // 1. Direct stream (.mp4 / .m3u8) atau URL custom aktif di Supabase
+    if (primaryUrl && !isDeadEmbed) {
       const detectedKind = isDirectHls ? 'hls' : (isDirectMp4 ? 'mp4' : 'iframe');
       addSrv(
         detectedKind === 'iframe' ? 'Server 1 · Supabase' : 'Direct HD · Bebas Iklan',
@@ -532,53 +565,51 @@
       );
     }
 
-    // 2. Server aktif utama berbasis IMDb / MAL (prioritas stabil & Sub Indo)
+    const encSub = subIndoUrl ? encodeURIComponent(subIndoUrl) : '';
+    const multiSubQs = encSub ? `&sub_url=${encSub}&sub_label=Indonesia` : '';
+    const vidsrcSubQs = encSub ? `?ds_lang=id&sub_url=${encSub}` : '?ds_lang=id';
+
+    // 2. Server aktif terverifikasi (prioritas Sub Indo & minim iklan)
     if (kind === 'tv') {
       if (imdbId) {
-        addSrv('Server 1 · VidSrc.ru (Sub Indo)', `https://vidsrcme.ru/embed/tv/${imdbId}/${season}/${episode}?ds_lang=id`);
-        addSrv('Server 2 · VidSrc.pk HD', `https://embed.vidsrc.pk/tv/${imdbId}/${season}/${episode}`);
-        addSrv('Server 3 · VidSrc-Embed', `https://vidsrc-embed.ru/embed/tv/${imdbId}/${season}/${episode}`);
-        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${imdbId}/${season}/${episode}`);
-        addSrv('Server 5 · 2Embed', `https://www.2embed.cc/embedtv/${imdbId}&s=${season}&e=${episode}`);
+        addSrv('Server 1 · XXIKU (60+ Server)', `https://player.xxiku.com/embed/tv/${imdbId}/${season}/${episode}`);
+        addSrv(encSub ? 'Server 2 · SuperEmbed (Auto Sub Indo)' : 'Server 2 · SuperEmbed VIP', `https://multiembed.mov/directstream.php?video_id=${imdbId}&s=${season}&e=${episode}${multiSubQs}`);
+        addSrv('Server 3 · VidSrc.to (Sub Indo)', `https://vidsrc.to/embed/tv/${imdbId}/${season}/${episode}${vidsrcSubQs}`);
+        addSrv('Server 4 · VidSrc.pk HD', `https://embed.vidsrc.pk/tv/${imdbId}/${season}/${episode}`);
+        addSrv('Server 5 · AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${imdbId}/${season}/${episode}`);
+        addSrv('Server 6 · 2Embed', `https://www.2embed.cc/embedtv/${imdbId}&s=${season}&e=${episode}`);
       } else if (/^\d+$/.test(extId)) {
-        addSrv('Server 1 · VidSrc.ru (Sub Indo)', `https://vidsrcme.ru/embed/tv/${extId}/${season}/${episode}?ds_lang=id`);
-        addSrv('Server 2 · VidSrc.pk HD', `https://embed.vidsrc.pk/tv/${extId}/${season}/${episode}`);
-        addSrv('Server 3 · AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${extId}/${season}/${episode}`);
+        addSrv('Server 1 · XXIKU (60+ Server)', `https://player.xxiku.com/embed/tv/${extId}/${season}/${episode}`);
+        addSrv(encSub ? 'Server 2 · SuperEmbed (Auto Sub Indo)' : 'Server 2 · SuperEmbed VIP', `https://multiembed.mov/directstream.php?video_id=${extId}&tmdb=1&s=${season}&e=${episode}${multiSubQs}`);
+        addSrv('Server 3 · VidSrc.to (Sub Indo)', `https://vidsrc.to/embed/tv/${extId}/${season}/${episode}${vidsrcSubQs}`);
+        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${extId}/${season}/${episode}`);
       }
     } else if (kind === 'anime' || kind === 'donghua') {
-      if (imdbId) {
-        addSrv('Server 1 · VidSrc.ru (Sub Indo)', `https://vidsrcme.ru/embed/movie/${imdbId}?ds_lang=id`);
-        addSrv('Server 2 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${imdbId}`);
-        addSrv('Server 3 · VidSrc-Embed', `https://vidsrc-embed.ru/embed/movie/${imdbId}`);
-        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${imdbId}`);
-      }
       if (malId) {
-        addSrv('VidSrc Anime Sub', `https://vidsrc.cc/v2/embed/anime/mal${malId}/${episode}/sub`);
-        addSrv('VidSrc Anime Dub', `https://vidsrc.cc/v2/embed/anime/mal${malId}/${episode}/dub`);
+        addSrv('Server 1 · XXIKU Anime Sub', `https://player.xxiku.com/embed/anime/mal/${malId}/${episode}/sub`);
+        addSrv('Server 2 · XXIKU Anime Dub', `https://player.xxiku.com/embed/anime/mal/${malId}/${episode}/dub`);
+      }
+      if (imdbId) {
+        addSrv('Server 1 · XXIKU (60+ Server)', `https://player.xxiku.com/embed/movie/${imdbId}`);
+        addSrv(encSub ? 'Server 2 · SuperEmbed (Auto Sub Indo)' : 'Server 2 · SuperEmbed VIP', `https://multiembed.mov/directstream.php?video_id=${imdbId}${multiSubQs}`);
+        addSrv('Server 3 · VidSrc.to (Sub Indo)', `https://vidsrc.to/embed/movie/${imdbId}${vidsrcSubQs}`);
+        addSrv('Server 4 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${imdbId}`);
+        addSrv('Server 5 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${imdbId}`);
       }
     } else {
       if (imdbId) {
-        addSrv('Server 1 · VidSrc.ru (Sub Indo)', `https://vidsrcme.ru/embed/movie/${imdbId}?ds_lang=id`);
-        addSrv('Server 2 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${imdbId}`);
-        addSrv('Server 3 · VidSrc-Embed', `https://vidsrc-embed.ru/embed/movie/${imdbId}`);
-        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${imdbId}`);
-        addSrv('Server 5 · 2Embed', `https://www.2embed.cc/embed/${imdbId}`);
+        addSrv('Server 1 · XXIKU (60+ Server)', `https://player.xxiku.com/embed/movie/${imdbId}`);
+        addSrv(encSub ? 'Server 2 · SuperEmbed (Auto Sub Indo)' : 'Server 2 · SuperEmbed VIP', `https://multiembed.mov/directstream.php?video_id=${imdbId}${multiSubQs}`);
+        addSrv('Server 3 · VidSrc.to (Sub Indo)', `https://vidsrc.to/embed/movie/${imdbId}${vidsrcSubQs}`);
+        addSrv('Server 4 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${imdbId}`);
+        addSrv('Server 5 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${imdbId}`);
+        addSrv('Server 6 · 2Embed', `https://www.2embed.cc/embed/${imdbId}`);
       } else if (/^\d+$/.test(extId)) {
-        addSrv('Server 1 · VidSrc.ru (Sub Indo)', `https://vidsrcme.ru/embed/movie/${extId}?ds_lang=id`);
-        addSrv('Server 2 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${extId}`);
-        addSrv('Server 3 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${extId}`);
+        addSrv('Server 1 · XXIKU (60+ Server)', `https://player.xxiku.com/embed/movie/${extId}`);
+        addSrv(encSub ? 'Server 2 · SuperEmbed (Auto Sub Indo)' : 'Server 2 · SuperEmbed VIP', `https://multiembed.mov/directstream.php?video_id=${extId}&tmdb=1${multiSubQs}`);
+        addSrv('Server 3 · VidSrc.to (Sub Indo)', `https://vidsrc.to/embed/movie/${extId}${vidsrcSubQs}`);
+        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${extId}`);
       }
-    }
-
-    // 3. Jika stream_url Supabase adalah vidsrc.cc, taruh di belakang sebagai cadangan
-    if (primaryUrl && isBrokenVidsrcCc) {
-      let adjustedUrl = primaryUrl;
-      if (kind === 'tv' && imdbId && /vidsrc\.cc\/v2\/embed\/tv\//i.test(primaryUrl)) {
-        adjustedUrl = `https://vidsrc.cc/v2/embed/tv/${imdbId}/${season}/${episode}`;
-      } else if ((kind === 'anime' || kind === 'donghua') && malId && /vidsrc\.cc\/v2\/embed\/anime\//i.test(primaryUrl)) {
-        adjustedUrl = `https://vidsrc.cc/v2/embed/anime/mal${malId}/${episode}/sub`;
-      }
-      addSrv('VidSrc.cc (Cadangan)', adjustedUrl);
     }
 
     return servers;
@@ -2126,8 +2157,11 @@
 
   function pickSubIndoServer(servers) {
     if (!Array.isArray(servers) || !servers.length) return 0;
-    const idx = servers.findIndex((s) => /indo|hls/i.test(s.name || ''));
-    return idx >= 0 ? idx : 0;
+    const directIdx = servers.findIndex((s) => s.kind === 'hls' || s.kind === 'mp4');
+    if (directIdx >= 0) return directIdx;
+    const autoSubIdx = servers.findIndex((s) => /auto sub indo/i.test(s.name || ''));
+    if (autoSubIdx >= 0) return autoSubIdx;
+    return 0;
   }
 
   let toastT = null;
@@ -4487,7 +4521,7 @@
     if (!url || s < 3) return url;
     try {
       const u = new URL(url);
-      if (/xyurei\.biz\.id|vidsrc|autoembed\.|2embed\.|embed\./i.test(u.hostname)) return url;
+      if (/xyurei\.biz\.id|vidsrc|xxiku\.|multiembed\.|autoembed\.|2embed\.|embed\./i.test(u.hostname)) return url;
       if (/dailymotion|rumble|youtube|youtu\.be|vimeo/i.test(u.hostname)) {
         u.searchParams.set('start', String(s));
         return u.toString();
@@ -4556,6 +4590,14 @@
       }
 
       const catItem = await fetchCatalogItemByKey(w.kind, w.seriesKey).catch(() => null);
+      const rawImdbSrc = catItem
+        ? `${catItem.externalId || ''} ${catItem.sourceKey || ''} ${catItem.streamUrl || ''}`
+        : String(w.seriesKey || '');
+      const detectedImdb = rawImdbSrc.match(/tt\d+/i)?.[0] || '';
+      const subIndoUrl = detectedImdb
+        ? await fetchIndoSubtitleUrl(detectedImdb, w.kind === 'tv' ? 'tv' : 'movie', parsedSeason, parsedEp)
+        : '';
+
       if (catItem) {
         if (!w.poster && catItem.poster) w.poster = catItem.poster;
         if (!w.seriesTitle || w.seriesTitle === w.seriesKey) w.seriesTitle = catItem.title;
@@ -4564,14 +4606,16 @@
           ...catItem,
           anime: catItem.title,
           episode: parsedEp,
+          subtitle_url: subIndoUrl || catItem.subtitle_url || '',
         };
         servers = buildCatalogServers(catItem, {
           kind: w.kind,
           season: parsedSeason,
           episode: parsedEp,
+          subIndoUrl,
         });
       } else {
-        data = { title: w.seriesTitle, poster: w.poster, episode: parsedEp };
+        data = { title: w.seriesTitle, poster: w.poster, episode: parsedEp, subtitle_url: subIndoUrl };
         servers = buildCatalogServers({
           id: w.seriesKey,
           sourceKey: w.seriesKey,
@@ -4581,6 +4625,7 @@
           kind: w.kind,
           season: parsedSeason,
           episode: parsedEp,
+          subIndoUrl,
         });
       }
       w.streamData = data;
@@ -4720,7 +4765,10 @@
             <div id="srv-bar" class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
               ${servers.map((s, i) => `<button type="button" data-si="${i}" class="srv-btn ${i === w.serverIdx ? 'is-active' : ''}">${esc(s.name || `Server ${i + 1}`)}</button>`).join('')}
             </div>
-            <p class="text-[11px] text-[#726C85] leading-snug">Tips: Mode <strong class="text-emerald-300">Anti-Popup ON</strong> memblokir tab iklan saat diklik. Jika ada server yang mendeteksi sandbox / layar hitam, pindah ke server lain atau matikan Anti-Popup sementara.</p>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#726C85] leading-snug">
+              <span>Tips: Aktifkan <strong class="text-purple-300">CC → Indonesian</strong> di player. Jika server terblokir sandbox, pindah server atau matikan Anti-Popup.</span>
+              ${data.subtitle_url ? `<a href="${esc(data.subtitle_url)}" target="_blank" rel="noopener noreferrer" class="text-emerald-300 hover:text-emerald-200 underline shrink-0">📥 Sub Indo (.SRT)</a>` : ''}
+            </div>
           </section>` : ''}
 
           <section id="dl-drawer" class="hidden panel-box p-4 space-y-2.5">
