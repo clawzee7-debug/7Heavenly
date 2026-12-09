@@ -421,9 +421,9 @@
         const ttMatch = cleanId.match(/tt\d+/i);
         const targetId = ttMatch ? ttMatch[0] : encodeURIComponent(cleanId);
         if (kind === 'tv') {
-          return `https://vidsrc.cc/v2/embed/tv/${targetId}/${season}/${episode}`;
+          return `https://vidsrcme.ru/embed/tv/${targetId}/${season}/${episode}?ds_lang=id`;
         }
-        return `https://vidsrc.cc/v2/embed/movie/${targetId}`;
+        return `https://vidsrcme.ru/embed/movie/${targetId}?ds_lang=id`;
       },
     },
   };
@@ -511,55 +511,74 @@
 
     const servers = [];
     const seenUrls = new Set();
-    const addSrv = (name, url) => {
+    const addSrv = (name, url, srvKind = 'iframe') => {
       const clean = String(url || '').trim();
       if (!clean || seenUrls.has(clean)) return;
       seenUrls.add(clean);
-      servers.push({ name, url: clean, kind: 'iframe' });
+      servers.push({ name, url: clean, kind: srvKind });
     };
 
-    if (primaryUrl) {
+    const isDirectHls = /\.m3u8(\?|$)/i.test(primaryUrl);
+    const isDirectMp4 = /\.(mp4|webm|mkv)(\?|$)/i.test(primaryUrl);
+    const isBrokenVidsrcCc = /(?:^https?:\/\/)?(?:www\.)?vidsrc\.cc\b/i.test(primaryUrl);
+
+    // 1. Jika Supabase punya direct video (.mp4 / .m3u8) atau URL custom non-vidsrc.cc, jadikan Server 1
+    if (primaryUrl && !isBrokenVidsrcCc) {
+      const detectedKind = isDirectHls ? 'hls' : (isDirectMp4 ? 'mp4' : 'iframe');
+      addSrv(
+        detectedKind === 'iframe' ? 'Server 1 · Supabase' : 'Direct HD · Bebas Iklan',
+        primaryUrl,
+        detectedKind
+      );
+    }
+
+    // 2. Server aktif utama berbasis IMDb / MAL (prioritas stabil & Sub Indo)
+    if (kind === 'tv') {
+      if (imdbId) {
+        addSrv('Server 1 · VidSrc.ru (Sub Indo)', `https://vidsrcme.ru/embed/tv/${imdbId}/${season}/${episode}?ds_lang=id`);
+        addSrv('Server 2 · VidSrc.pk HD', `https://embed.vidsrc.pk/tv/${imdbId}/${season}/${episode}`);
+        addSrv('Server 3 · VidSrc-Embed', `https://vidsrc-embed.ru/embed/tv/${imdbId}/${season}/${episode}`);
+        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${imdbId}/${season}/${episode}`);
+        addSrv('Server 5 · 2Embed', `https://www.2embed.cc/embedtv/${imdbId}&s=${season}&e=${episode}`);
+      } else if (/^\d+$/.test(extId)) {
+        addSrv('Server 1 · VidSrc.ru (Sub Indo)', `https://vidsrcme.ru/embed/tv/${extId}/${season}/${episode}?ds_lang=id`);
+        addSrv('Server 2 · VidSrc.pk HD', `https://embed.vidsrc.pk/tv/${extId}/${season}/${episode}`);
+        addSrv('Server 3 · AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${extId}/${season}/${episode}`);
+      }
+    } else if (kind === 'anime' || kind === 'donghua') {
+      if (imdbId) {
+        addSrv('Server 1 · VidSrc.ru (Sub Indo)', `https://vidsrcme.ru/embed/movie/${imdbId}?ds_lang=id`);
+        addSrv('Server 2 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${imdbId}`);
+        addSrv('Server 3 · VidSrc-Embed', `https://vidsrc-embed.ru/embed/movie/${imdbId}`);
+        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${imdbId}`);
+      }
+      if (malId) {
+        addSrv('VidSrc Anime Sub', `https://vidsrc.cc/v2/embed/anime/mal${malId}/${episode}/sub`);
+        addSrv('VidSrc Anime Dub', `https://vidsrc.cc/v2/embed/anime/mal${malId}/${episode}/dub`);
+      }
+    } else {
+      if (imdbId) {
+        addSrv('Server 1 · VidSrc.ru (Sub Indo)', `https://vidsrcme.ru/embed/movie/${imdbId}?ds_lang=id`);
+        addSrv('Server 2 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${imdbId}`);
+        addSrv('Server 3 · VidSrc-Embed', `https://vidsrc-embed.ru/embed/movie/${imdbId}`);
+        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${imdbId}`);
+        addSrv('Server 5 · 2Embed', `https://www.2embed.cc/embed/${imdbId}`);
+      } else if (/^\d+$/.test(extId)) {
+        addSrv('Server 1 · VidSrc.ru (Sub Indo)', `https://vidsrcme.ru/embed/movie/${extId}?ds_lang=id`);
+        addSrv('Server 2 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${extId}`);
+        addSrv('Server 3 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${extId}`);
+      }
+    }
+
+    // 3. Jika stream_url Supabase adalah vidsrc.cc, taruh di belakang sebagai cadangan
+    if (primaryUrl && isBrokenVidsrcCc) {
       let adjustedUrl = primaryUrl;
       if (kind === 'tv' && imdbId && /vidsrc\.cc\/v2\/embed\/tv\//i.test(primaryUrl)) {
         adjustedUrl = `https://vidsrc.cc/v2/embed/tv/${imdbId}/${season}/${episode}`;
       } else if ((kind === 'anime' || kind === 'donghua') && malId && /vidsrc\.cc\/v2\/embed\/anime\//i.test(primaryUrl)) {
         adjustedUrl = `https://vidsrc.cc/v2/embed/anime/mal${malId}/${episode}/sub`;
       }
-      addSrv('Server 1 · Utama (Supabase)', adjustedUrl);
-    }
-
-    if (kind === 'tv') {
-      if (imdbId) {
-        addSrv('VidSrc.cc Series', `https://vidsrc.cc/v2/embed/tv/${imdbId}/${season}/${episode}`);
-        addSrv('VidSrc.me Mirror', `https://vidsrc.me/embed/tv?imdb=${imdbId}&season=${season}&episode=${episode}`);
-        addSrv('VidSrc.xyz Backup', `https://vidsrc.xyz/embed/tv/${imdbId}/${season}-${episode}`);
-        addSrv('AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${imdbId}/${season}/${episode}`);
-        addSrv('2Embed Mirror', `https://www.2embed.cc/embedtv/${imdbId}&s=${season}&e=${episode}`);
-      } else if (/^\d+$/.test(extId)) {
-        addSrv('VidSrc.cc Series', `https://vidsrc.cc/v2/embed/tv/${extId}/${season}/${episode}`);
-        addSrv('AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${extId}/${season}/${episode}`);
-      }
-    } else if (kind === 'anime' || kind === 'donghua') {
-      if (malId) {
-        addSrv('VidSrc Anime Sub', `https://vidsrc.cc/v2/embed/anime/mal${malId}/${episode}/sub`);
-        addSrv('VidSrc Anime Dub', `https://vidsrc.cc/v2/embed/anime/mal${malId}/${episode}/dub`);
-      }
-      if (imdbId) {
-        addSrv('VidSrc.cc HD', `https://vidsrc.cc/v2/embed/movie/${imdbId}`);
-        addSrv('VidSrc.me Mirror', `https://vidsrc.me/embed/movie?imdb=${imdbId}`);
-        addSrv('AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${imdbId}`);
-      }
-    } else {
-      if (imdbId) {
-        addSrv('VidSrc.cc HD', `https://vidsrc.cc/v2/embed/movie/${imdbId}`);
-        addSrv('VidSrc.me Mirror', `https://vidsrc.me/embed/movie?imdb=${imdbId}`);
-        addSrv('VidSrc.xyz Backup', `https://vidsrc.xyz/embed/movie/${imdbId}`);
-        addSrv('AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${imdbId}`);
-        addSrv('2Embed Mirror', `https://www.2embed.cc/embed/${imdbId}`);
-      } else if (/^\d+$/.test(extId)) {
-        addSrv('VidSrc.cc HD', `https://vidsrc.cc/v2/embed/movie/${extId}`);
-        addSrv('AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${extId}`);
-      }
+      addSrv('VidSrc.cc (Cadangan)', adjustedUrl);
     }
 
     return servers;
@@ -2246,6 +2265,7 @@
     scheduleDay: 'monday',
     roomId: '',
     autoNext: loadJSON('7h_v3_autonext', true),
+    antiPopup: loadJSON('7h_v3_antipopup', true),
     lightsOff: false,
     screenLock: false,
     detail: null,
@@ -4467,7 +4487,7 @@
     if (!url || s < 3) return url;
     try {
       const u = new URL(url);
-      if (/xyurei\.biz\.id|vidsrc\.|autoembed\.|2embed\.|embed\./i.test(u.hostname)) return url;
+      if (/xyurei\.biz\.id|vidsrc|autoembed\.|2embed\.|embed\./i.test(u.hostname)) return url;
       if (/dailymotion|rumble|youtube|youtu\.be|vimeo/i.test(u.hostname)) {
         u.searchParams.set('start', String(s));
         return u.toString();
@@ -4690,13 +4710,17 @@
 
           ${servers.length ? `
           <section id="srv-drawer" class="panel-box p-3.5 space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="font-mono-code text-[11px] uppercase text-[#A6A0B8]">Pilih Server (${servers.length})</span>
-              <a id="srv-external-open" href="${esc(curSrv ? curSrv.url : '#')}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-purple-300 hover:text-white underline">Buka di Tab Baru ↗</a>
+              <div class="flex items-center gap-2.5">
+                <button type="button" id="btn-toggle-antipopup" class="px-2.5 py-1 rounded-md border font-mono-code text-[10px] font-semibold transition-colors ${state.antiPopup ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' : 'bg-white/5 border-white/15 text-[#A6A0B8]'}">🛡️ Anti-Popup: ${state.antiPopup ? 'ON' : 'OFF'}</button>
+                <a id="srv-external-open" href="${esc(curSrv ? curSrv.url : '#')}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-purple-300 hover:text-white underline">Tab Baru ↗</a>
+              </div>
             </div>
             <div id="srv-bar" class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
               ${servers.map((s, i) => `<button type="button" data-si="${i}" class="srv-btn ${i === w.serverIdx ? 'is-active' : ''}">${esc(s.name || `Server ${i + 1}`)}</button>`).join('')}
             </div>
+            <p class="text-[11px] text-[#726C85] leading-snug">Tips: Mode <strong class="text-emerald-300">Anti-Popup ON</strong> memblokir tab iklan saat diklik. Jika ada server yang mendeteksi sandbox / layar hitam, pindah ke server lain atau matikan Anti-Popup sementara.</p>
           </section>` : ''}
 
           <section id="dl-drawer" class="hidden panel-box p-4 space-y-2.5">
@@ -4770,6 +4794,13 @@
           return;
         }
 
+        if (srv.kind === 'mp4' && srv.url) {
+          stage.innerHTML = `<video id="watch-video" src="${esc(srv.url)}" controls playsinline autoplay crossorigin="anonymous" class="w-full h-full bg-black"></video>`;
+          const extLink = document.getElementById('srv-external-open');
+          if (extLink && srv.url) extLink.href = srv.url;
+          return;
+        }
+
         if (srv.kind === 'hls' && srv.url) {
           stage.innerHTML = `
             <video id="watch-video" controls playsinline autoplay crossorigin="anonymous" class="w-full h-full bg-black">
@@ -4824,13 +4855,27 @@
           }
           return;
         }
-        stage.innerHTML = `<iframe id="watch-iframe" src="${esc(appendStartTime(srv.url, w.resumeSec))}" title="${esc(seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="origin"></iframe>`;
+        const sandboxAttr = state.antiPopup ? 'sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"' : '';
+        stage.innerHTML = `<iframe id="watch-iframe" src="${esc(appendStartTime(srv.url, w.resumeSec))}" title="${esc(seriesTitle)}" ${sandboxAttr} class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="origin"></iframe>`;
         const extLink = document.getElementById('srv-external-open');
         if (extLink && srv.url) extLink.href = srv.url;
       }
 
       applyAmbientColorFromPoster(data.poster || w.poster, seriesTitle);
       mountWatchStage(curSrv);
+
+      const antiPopBtn = document.getElementById('btn-toggle-antipopup');
+      if (antiPopBtn) {
+        antiPopBtn.addEventListener('click', () => {
+          state.antiPopup = !state.antiPopup;
+          saveJSON('7h_v3_antipopup', state.antiPopup);
+          antiPopBtn.textContent = `🛡️ Anti-Popup: ${state.antiPopup ? 'ON' : 'OFF'}`;
+          antiPopBtn.className = `px-2.5 py-1 rounded-md border font-mono-code text-[10px] font-semibold transition-colors ${state.antiPopup ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' : 'bg-white/5 border-white/15 text-[#A6A0B8]'}`;
+          const activeSrv = servers[w.serverIdx] || curSrv;
+          mountWatchStage(activeSrv);
+          showToast(state.antiPopup ? 'Anti-Popup aktif (tab iklan diblokir)' : 'Anti-Popup dimatikan untuk server ini');
+        });
+      }
 
       document.getElementById('w-back').addEventListener('click', () => openDetail(w.kind, w.seriesKey, seriesTitle));
       document.getElementById('w-open-detail').addEventListener('click', () => openDetail(w.kind, w.seriesKey, seriesTitle));
