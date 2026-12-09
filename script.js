@@ -2026,7 +2026,8 @@
 
     root.innerHTML = `
       <div class="space-y-7">
-        <section id="hero-banner" class="-mx-4 sm:mx-0 -mt-6 sm:mt-0 sm:rounded-2xl overflow-hidden bg-[#14111D] min-h-[270px] sm:min-h-[370px] relative flex items-end border-b sm:border border-white/10">
+        <section id="home-top-exp-card" class="panel-box top-exp-panel" aria-labelledby="top-exp-heading"></section>
+        <section id="hero-banner" class="-mx-4 sm:mx-0 sm:rounded-2xl overflow-hidden bg-[#14111D] min-h-[270px] sm:min-h-[370px] relative flex items-end border-b sm:border border-white/10">
           <div class="w-full h-[270px] sm:h-[370px] skeleton"></div>
         </section>
 
@@ -2166,7 +2167,6 @@
             <button type="button" data-go="leaderboard" class="text-xs font-medium text-[#A78BFA] hover:text-white">Top XP →</button>
           </div>
           <div class="grid lg:grid-cols-2 gap-4">
-            <div id="home-top-exp-card" class="panel-box p-4 space-y-4"></div>
             <div id="home-poll-sec" class="panel-box p-4 sm:p-5 space-y-3 flex flex-col justify-between"></div>
           </div>
         </section>
@@ -2386,10 +2386,10 @@
         position = higher.size + 1;
       }
       if (!box.isConnected || getSession()?.uid !== uid) return;
-      box.innerHTML = `<ol class="divide-y divide-white/10">${top.docs.map((doc, i) => {
+      box.innerHTML = `${full ? `<ol class="divide-y divide-white/10">${top.docs.map((doc, i) => {
         const row = doc.data();
         return `<li class="flex items-center gap-3 py-2 ${i === 0 ? 'text-amber-200' : ''}"><span class="font-mono-code">#${i + 1}</span><span class="${getFrameClass(row.frame)}"><span class="av-frame-inner rounded-full bg-purple-950 w-8 h-8 flex items-center justify-center" aria-hidden="true">${esc(String(row.username || '?').slice(0, 2).toUpperCase())}</span></span><span class="flex-1 min-w-0 break-words">${esc(row.username || 'Penonton')}</span><strong class="shrink-0">${Number(row.xp)} XP</strong></li>`;
-      }).join('')}</ol>${top.empty ? '<p>Belum ada skor minggu ini.</p>' : ''}
+      }).join('')}</ol>` : renderTopExpPodium(top.docs)}${top.empty ? '<p>Belum ada skor minggu ini.</p>' : ''}
       <p class="text-sm mt-3">${uid ? (position ? `Posisi lo: #${position} · ${xp} XP` : 'Lo belum punya skor minggu ini.') : 'Masuk buat ikut ranking.'}</p>
       ${won ? '<button type="button" class="btn-primary mt-3" data-weekly-profile>Pakai gelar di Lemari Profil</button>' : ''}`;
       box.querySelector('[data-weekly-profile]')?.addEventListener('click', () => navigate('profile'));
@@ -2397,12 +2397,25 @@
       if (box.isConnected) box.textContent = 'Ranking belum bisa dimuat. Coba lagi nanti.';
     }
   }
+  function renderTopExpPodium(docs) {
+    return `<ol class="top-exp-podium" aria-label="Tiga peringkat teratas">${[1, 2, 3].map((rank) => {
+      const row = docs[rank - 1]?.data();
+      const name = String(row?.username || 'Penonton');
+      return `<li class="top-exp-slot" data-rank="${rank}">
+        <span class="top-exp-rank">#${rank}</span>
+        <span class="${getFrameClass(row?.frame)}" aria-hidden="true"><span class="av-frame-inner top-exp-avatar">${row ? esc(name.slice(0, 2).toUpperCase()) : '–'}</span></span>
+        <strong>${row ? esc(name) : 'Belum terisi'}</strong>
+        <span class="top-exp-score">${row ? `${Number(row.xp)} XP` : '—'}</span>
+      </li>`;
+    }).join('')}</ol>`;
+  }
+
   function renderHomeTopExpCard() {
     const box = document.getElementById('home-top-exp-card');
     if (!box) return;
-    box.innerHTML = '<h3 class="font-bold">Top 3 Minggu Ini</h3><div></div><button type="button" class="btn-secondary">Lihat Ranking</button>';
+    box.innerHTML = '<div class="top-exp-header"><div><p class="hero-kicker">Ranking mingguan</p><h2 id="top-exp-heading">Top EXP</h2></div><button type="button" class="btn-secondary">Lihat Ranking</button></div><div></div>';
     box.querySelector('button').onclick = () => navigate('leaderboard');
-    paintWeeklyRanking(box.querySelector('div'), 3, false);
+    paintWeeklyRanking(box.lastElementChild, 3, false);
   }
 
   function renderHomeContinueWatching() {
