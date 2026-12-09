@@ -4263,8 +4263,8 @@
     mountFloatingQuickHub();
     renderTopProfile();
     icons();
-    hydrateCatalogIndexFromSupabase().then(() => { if (state.route === 'home') renderHome(); });
     renderHome();
+    hydrateCatalogIndexFromSupabase().then(() => { if (state.route === 'home') renderHome(); });
   }
 
   window.__7H = Object.freeze({
