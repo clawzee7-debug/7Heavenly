@@ -1784,7 +1784,7 @@
 
   function pickSubIndoServer(servers) {
     if (!Array.isArray(servers) || !servers.length) return 0;
-    const idx = servers.findIndex((s) => /indo/i.test(s.name || ''));
+    const idx = servers.findIndex((s) => /indo|hls/i.test(s.name || ''));
     return idx >= 0 ? idx : 0;
   }
 
@@ -3762,6 +3762,410 @@
     try {
       let data;
       if (isXyurei) {
+        data = await movieGet(MOVIE_API_CONFIG.endpoints.detail(d.kind, d.key));
+      } else {
+        const ep = d.kind === 'donghua' ? API_CONFIG.endpoints.donghuaDetail(d.key) : API_CONFIG.endpoints.animeDetail(d.key);
+        data = await apiGet(ep);
+      }
+      d.data = data;
+
+      const title = data.title || d.titleHint || d.key;
+      const poster = getPosterSrc(data.poster, title);
+      const backdrop = isXyurei && data.backdrop ? data.backdrop : poster;
+      const synopsis = isXyurei
+        ? (data.overview || 'Sinopsis belum tersedia.')
+        : d.kind === 'donghua'
+          ? extractIndoSynopsis(data.synopsis)
+          : (data.synopsis || 'Sinopsis belum tersedia.');
+      const genres = Array.isArray(data.genres)
+        ? data.genres.map((g) => (typeof g === 'string' ? g : (g && g.name) || '')).filter(Boolean)
+        : [];
+      const episodes = isXyurei
+        ? (d.kind === 'tv' ? buildXyureiTvEpisodes(data.seasons) : [{ key: '1:1', season: 1, number: 1, episode: 'Full Movie' }])
+        : (Array.isArray(data.episodes) ? data.episodes : []);
+      const seriesKey = isXyurei ? String(data.id || d.key) : (d.kind === 'donghua' ? title : (data.slug || data.id || d.key));
+      const fav = isFavorited(d.kind, seriesKey);
+      const firstEp = episodes[0] || null;
+      const latestEp = episodes[episodes.length - 1] || null;
+      const kindBadge = d.kind === 'donghua' ? 'Donghua China' : d.kind === 'movie' ? 'Film Bioskop' : d.kind === 'tv' ? 'TV Series' : 'Anime Jepang';
+      const ratingStr = data.rating && Number(data.rating) > 0 ? Number(data.rating).toFixed(1) : '';
+      const countryStr = isXyurei ? (Array.isArray(data.countries) ? data.countries[0] : '') : (data.country || '');
+      const releasedStr = isXyurei ? (data.year || data.release_date || '') : (data.released || '');
+      const castList = isXyurei && Array.isArray(data.cast) ? data.cast.slice(0, 10) : [];
+      const trailerList = isXyurei && Array.isArray(data.trailers) ? data.trailers.slice(0, 6) : [];
+      const recList = isXyurei && Array.isArray(data.recommendations) ? data.recommendations.slice(0, 10) : [];
+      const tvSeasons = isXyurei && d.kind === 'tv' && Array.isArray(data.seasons) ? data.seasons : [];
+      if (tvSeasons.length && !d.selectedSeason) d.selectedSeason = Number(tvSeasons[0].season) || 1;
+
+      root.innerHTML = `
+        <div class="space-y-8">
+          <div class="flex items-center justify-between gap-2">
+            <button type="button" id="det-back" class="btn-secondary !min-h-[36px] !py-1 !px-3.5 !text-xs">← Beranda</button>
+            <span class="font-mono-code text-[11px] uppercase px-2.5 py-1 rounded bg-[#14111D] border border-white/10 text-purple-300">${kindBadge}</span>
+          </div>
+
+          <section class="panel-box det-ambient-hero relative overflow-hidden">
+            <img src="${esc(backdrop)}" data-poster-key="${esc(title.toLowerCase())}" alt="" aria-hidden="true" referrerpolicy="no-referrer" class="absolute inset-0 w-full h-full object-cover opacity-25 scale-105" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
+            <div class="hero-overlay absolute inset-0"></div>
+            <div class="relative z-10 p-6 sm:p-8 flex flex-col md:flex-row gap-6">
+              <img src="${esc(poster)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" style="view-transition-name: active-poster-hero" referrerpolicy="no-referrer" class="w-36 sm:w-44 aspect-[2/3] object-cover rounded-lg border border-white/15 shadow-2xl shrink-0 self-start" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
+              <div class="min-w-0 flex-1 space-y-4">
+                <div>
+                  <h1 class="text-2xl sm:text-3xl font-bold text-white leading-tight">${esc(title)}</h1>
+                  <div class="mt-2 flex flex-wrap items-center gap-2 font-mono-code text-xs text-[#A6A0B8]">
+                    ${ratingStr ? `<span class="text-[#E5C07B]">★ ${esc(ratingStr)}</span><span>•</span>` : ''}
+                    ${data.duration ? `<span>${esc(data.duration)}</span><span>•</span>` : ''}
+                    ${countryStr ? `<span>${esc(countryStr)}</span><span>•</span>` : ''}
+                    ${releasedStr ? `<span>${esc(releasedStr)}</span><span>•</span>` : ''}
+                    <span>${d.kind === 'movie' ? 'Full Movie' : `${episodes.length || data.episodes_count || data.total_episode || '?'} Episode`}</span>
+                  </div>
+                </div>
+                ${genres.length ? `<div class="flex flex-wrap gap-1.5">${genres.map((g) => `<span class="px-2.5 py-0.5 rounded bg-white/[0.06] border border-white/10 text-xs text-[#EEEEEE]">${esc(g)}</span>`).join('')}</div>` : ''}
+                <p class="text-xs sm:text-sm text-[#C9C3D8] leading-relaxed max-w-3xl">${esc(synopsis)}</p>
+                <div class="pt-1 flex flex-wrap gap-2.5">
+                  ${firstEp ? `<button type="button" id="btn-w-first" class="btn-primary"><i data-lucide="play" class="w-4 h-4 fill-current" aria-hidden="true"></i><span>${d.kind === 'movie' ? 'Tonton Film' : 'Mulai EP 1'}</span></button>` : ''}
+                  ${latestEp && latestEp !== firstEp ? `<button type="button" id="btn-w-lat" class="btn-secondary"><span>Episode Terbaru (${esc(latestEp.episode)})</span></button>` : ''}
+                  <button type="button" id="btn-fav" class="btn-secondary"><i data-lucide="bookmark" class="w-4 h-4 ${fav ? 'fill-purple-400 text-purple-400' : ''}" aria-hidden="true"></i><span>${fav ? 'Di Favorit' : 'Favorit'}</span></button>
+                  <button type="button" id="btn-add-playlist" class="btn-secondary"><i data-lucide="list-plus" class="w-4 h-4 text-purple-300" aria-hidden="true"></i><span>+ Playlist</span></button>
+                  <button type="button" id="btn-nobar-det" class="btn-secondary"><i data-lucide="users" class="w-4 h-4 text-purple-300" aria-hidden="true"></i><span>Nobar</span></button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          ${trailerList.length ? `
+          <section class="space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base sm:text-lg font-bold text-white">Trailer Resmi</h2>
+              <span class="font-mono-code text-[11px] text-[#A6A0B8]">${trailerList.length} video</span>
+            </div>
+            <div id="det-trailer-box" class="hidden panel-box overflow-hidden">
+              <div class="aspect-video w-full bg-black relative">
+                <iframe id="det-trailer-iframe" src="" class="w-full h-full border-0" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>
+              </div>
+            </div>
+            <div class="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+              ${trailerList.map((tr) => `
+                <button type="button" data-tr-url="${esc(tr.url)}" class="shrink-0 px-3.5 py-2 rounded-lg bg-[#14111D] hover:bg-[#1E192C] border border-white/12 text-left flex items-center gap-2.5 max-w-[240px]">
+                  <span class="w-7 h-7 rounded-full bg-[#6D28D9]/30 text-purple-300 flex items-center justify-center shrink-0">
+                    <i data-lucide="play" class="w-3.5 h-3.5 fill-current" aria-hidden="true"></i>
+                  </span>
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-white truncate">${esc(tr.name || 'Trailer')}</div>
+                    <div class="text-[10px] text-[#A6A0B8]">${esc(tr.type || 'Trailer')}</div>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </section>` : ''}
+
+          ${castList.length ? `
+          <section class="space-y-3">
+            <h2 class="text-base sm:text-lg font-bold text-white">Pemeran Utama</h2>
+            <div class="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+              ${castList.map((c) => `
+                <div class="w-24 shrink-0 text-center space-y-1.5">
+                  <div class="w-16 h-16 mx-auto rounded-full overflow-hidden bg-[#1B1728] border border-white/10 flex items-center justify-center text-xs font-bold text-purple-300">
+                    ${c.photo ? `<img src="${esc(c.photo)}" alt="${esc(c.name)}" referrerpolicy="no-referrer" class="w-full h-full object-cover" />` : esc((c.name || '?').slice(0, 2).toUpperCase())}
+                  </div>
+                  <div class="text-[11px] font-semibold text-white truncate">${esc(c.name || '')}</div>
+                  <div class="text-[10px] text-[#726C85] truncate">${esc(c.character || '')}</div>
+                </div>
+              `).join('')}
+            </div>
+          </section>` : ''}
+
+          <section class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5 flex-wrap">
+                <h2 class="text-base sm:text-lg font-bold text-white">${d.kind === 'movie' ? 'Pemutar Film' : 'Daftar Episode'} <span class="font-mono-code text-xs text-purple-300 ml-1">(${episodes.length})</span></h2>
+                ${tvSeasons.length > 1 ? `
+                <select id="det-season-sel" aria-label="Pilih Season" class="min-h-[34px] px-2.5 py-1 rounded-md bg-[#14111D] border border-purple-400/35 text-xs font-semibold text-purple-200">
+                  ${tvSeasons.map((s) => `<option value="${Number(s.season)}" ${Number(s.season) === Number(d.selectedSeason) ? 'selected' : ''}>Season ${Number(s.season)} (${Number(s.episodes) || 0} EP)</option>`).join('')}
+                </select>` : ''}
+              </div>
+              ${d.kind !== 'movie' ? `
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="ep-filter" type="search" placeholder="Cari nomor ep…" class="w-32 sm:w-40 min-h-[36px] px-3 py-1 rounded-md bg-[#14111D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
+                <button type="button" id="ep-mark-all" class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">✓ Tandai Semua</button>
+                <button type="button" id="ep-sort" class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">Terbaru ↓</button>
+              </div>` : ''}
+            </div>
+            <div id="det-ep-chunks" class="hidden flex gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
+            <div id="det-ep-grid" class="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2"></div>
+          </section>
+
+          ${recList.length ? `
+          <section class="space-y-3.5 pt-2 border-t border-white/10">
+            <h2 class="text-base sm:text-lg font-bold text-white">Rekomendasi Serupa</h2>
+            <div id="det-rec-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5">
+              ${recList.map((r) => renderPosterCard({
+                kind: r.type === 'tv' ? 'tv' : 'movie',
+                key: String(r.id),
+                title: r.title,
+                poster: r.poster,
+                badgeLeft: r.year || (r.release_date || '').slice(0, 4) || 'HD',
+                badgeRight: r.type === 'tv' ? 'Series' : 'Film',
+                meta: (r.language || 'Sub Indo').toUpperCase(),
+                rating: r.rating && Number(r.rating) > 0 ? Number(r.rating).toFixed(1) : '',
+              })).join('')}
+            </div>
+          </section>` : ''}
+        </div>
+      `;
+      icons();
+
+      document.getElementById('det-back').addEventListener('click', () => navigate('home'));
+      const openEp = (epObj) => {
+        const param = isXyurei ? epObj.key : (d.kind === 'donghua' ? epObj.number : epObj.id);
+        openWatch({ kind: d.kind, seriesKey, seriesTitle: title, poster, epParam: param, episodes });
+      };
+      document.getElementById('btn-w-lat')?.addEventListener('click', () => latestEp && openEp(latestEp));
+      document.getElementById('btn-w-first')?.addEventListener('click', () => firstEp && openEp(firstEp));
+      document.getElementById('btn-fav').addEventListener('click', () => {
+        const now = toggleFavorite({ kind: d.kind, key: seriesKey, title, poster });
+        const b = document.getElementById('btn-fav');
+        b.innerHTML = `<i data-lucide="bookmark" class="w-4 h-4 ${now ? 'fill-purple-400 text-purple-400' : ''}" aria-hidden="true"></i><span>${now ? 'Di Favorit' : 'Favorit'}</span>`;
+        icons();
+      });
+
+      applyAmbientColorFromPoster(poster, title);
+
+      document.getElementById('btn-add-playlist')?.addEventListener('click', () => {
+        const renderSheet = () => {
+          let pls = getPlaylists();
+          if (!pls.length) {
+            const def = createPlaylist('Tontonan Nanti');
+            if (def) pls = [def];
+          }
+          openBottomSheet({
+            title: 'Simpan ke Playlist',
+            subtitle: title,
+            html: `
+              <div class="space-y-2 max-h-60 overflow-y-auto">
+                ${pls.map((p) => {
+                  const has = (p.items || []).some((x) => String(x.kind) === String(d.kind) && String(x.key) === String(seriesKey));
+                  return `
+                    <button type="button" data-bs-pl="${esc(p.id)}" class="w-full p-3 rounded-xl border ${has ? 'border-purple-400 bg-[#6D28D9]/20' : 'border-white/10 bg-[#09080D] hover:border-white/25'} flex items-center justify-between text-left transition-colors">
+                      <div>
+                        <div class="text-xs font-bold text-white">${esc(p.name)}</div>
+                        <div class="text-[10px] font-mono-code text-[#A6A0B8]">${(p.items || []).length} judul</div>
+                      </div>
+                      <span class="text-xs font-bold ${has ? 'text-purple-300' : 'text-[#A6A0B8]'}">${has ? '✓ Tersimpan' : '+ Tambah'}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              <form id="bs-new-pl-form" class="flex gap-2 pt-3 mt-3 border-t border-white/10">
+                <input id="bs-new-pl-inp" type="text" maxlength="40" placeholder="Buat playlist baru..." class="flex-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#09080D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
+                <button type="submit" class="btn-primary !min-h-[40px] !px-4 !text-xs">Buat</button>
+              </form>
+            `,
+            onMount: (body) => {
+              body.querySelectorAll('[data-bs-pl]').forEach((b) => {
+                b.addEventListener('click', () => {
+                  const plId = b.dataset.bsPl;
+                  const curPl = getPlaylists().find((x) => x.id === plId);
+                  if (!curPl) return;
+                  const exists = (curPl.items || []).some((x) => String(x.kind) === String(d.kind) && String(x.key) === String(seriesKey));
+                  if (exists) {
+                    removeItemFromPlaylist(plId, d.kind, seriesKey);
+                    showToast(`Dihapus dari "${curPl.name}"`);
+                  } else {
+                    addItemToPlaylist(plId, { kind: d.kind, key: seriesKey, title, poster });
+                    showToast(`Masuk ke "${curPl.name}"`);
+                  }
+                  renderSheet();
+                });
+              });
+              body.querySelector('#bs-new-pl-form')?.addEventListener('submit', (ev) => {
+                ev.preventDefault();
+                const nm = body.querySelector('#bs-new-pl-inp')?.value.trim();
+                if (!nm) return;
+                const created = createPlaylist(nm);
+                if (created) {
+                  addItemToPlaylist(created.id, { kind: d.kind, key: seriesKey, title, poster });
+                  showToast(`Masuk ke playlist "${created.name}"`);
+                  renderSheet();
+                }
+              });
+            },
+          });
+        };
+        renderSheet();
+      });
+
+      document.getElementById('btn-nobar-det')?.addEventListener('click', async () => {
+        const newCode = makeRoomCode();
+        const user = getSession();
+        const hostName = user?.username || 'Host 7H';
+        const firstParam = firstEp ? (isXyurei ? firstEp.key : (d.kind === 'donghua' ? firstEp.number : firstEp.id)) : '1:1';
+        const roomPayload = {
+          code: newCode,
+          host: hostName,
+          media: { kind: d.kind, seriesKey, seriesTitle: title, poster, epParam: firstParam, epLabel: d.kind === 'movie' ? 'Full Movie' : 'EP 1' },
+          updatedAt: Date.now(),
+          messages: [{ id: Date.now().toString(36), user: 'System', text: `${hostName} memulai nobar ${title}`, at: Date.now() }],
+        };
+        saveJSON(`7h_room_${newCode}`, roomPayload);
+        if (fbDb) {
+          try { await withTimeout(fbDb.collection('watch_rooms').doc(newCode).set(roomPayload), 3500); } catch {}
+        }
+        state.roomId = newCode;
+        navigate('party', { roomId: newCode });
+      });
+
+      root.querySelectorAll('[data-tr-url]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const box = document.getElementById('det-trailer-box');
+          const ifr = document.getElementById('det-trailer-iframe');
+          if (box && ifr) {
+            box.classList.remove('hidden');
+            ifr.src = b.dataset.trUrl;
+            box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+      });
+
+      const recGridEl = document.getElementById('det-rec-grid');
+      if (recGridEl) wireCards(recGridEl);
+
+      const EP_CHUNK_SIZE = 100;
+      if (typeof d.epChunk !== 'number') d.epChunk = 0;
+
+      function drawEps() {
+        const grid = document.getElementById('det-ep-grid');
+        const chunkBar = document.getElementById('det-ep-chunks');
+        let baseList = [...episodes];
+        if (tvSeasons.length > 1 && d.selectedSeason) {
+          baseList = baseList.filter((e) => Number(e.season) === Number(d.selectedSeason));
+        }
+        let list = d.epSort === 'desc' && d.kind !== 'movie' ? [...baseList].reverse() : [...baseList];
+        if (d.epFilter) { const qf = d.epFilter.toLowerCase(); list = list.filter((e) => String(e.number ?? e.episode ?? '').toLowerCase().includes(qf)); }
+        if (!list.length) {
+          if (chunkBar) chunkBar.classList.add('hidden');
+          grid.innerHTML = `<div class="col-span-full text-xs text-[#A6A0B8] py-3">Episode tidak ditemukan.</div>`;
+          return;
+        }
+
+        let visibleList = list;
+        if (!d.epFilter && list.length > EP_CHUNK_SIZE && chunkBar) {
+          const totalChunks = Math.ceil(list.length / EP_CHUNK_SIZE);
+          if (d.epChunk >= totalChunks) d.epChunk = 0;
+          chunkBar.classList.remove('hidden');
+          chunkBar.innerHTML = Array.from({ length: totalChunks }).map((_, ci) => {
+            const sIdx = ci * EP_CHUNK_SIZE;
+            const eIdx = Math.min(list.length - 1, sIdx + EP_CHUNK_SIZE - 1);
+            const firstLabel = isXyurei ? list[sIdx].number : (d.kind === 'donghua' ? list[sIdx].number : (sIdx + 1));
+            const lastLabel = isXyurei ? list[eIdx].number : (d.kind === 'donghua' ? list[eIdx].number : (eIdx + 1));
+            return `<button type="button" data-ep-chunk="${ci}" class="filter-pill !text-[11px] !py-1 !px-2.5 shrink-0 ${ci === d.epChunk ? 'bg-[#6D28D9]/35 border-purple-400 text-white' : ''}">${esc(firstLabel)}–${esc(lastLabel)}</button>`;
+          }).join('');
+          chunkBar.querySelectorAll('[data-ep-chunk]').forEach((cb) => cb.addEventListener('click', () => {
+            d.epChunk = parseInt(cb.dataset.epChunk, 10) || 0;
+            drawEps();
+          }));
+          visibleList = list.slice(d.epChunk * EP_CHUNK_SIZE, (d.epChunk + 1) * EP_CHUNK_SIZE);
+        } else if (chunkBar) {
+          chunkBar.classList.add('hidden');
+        }
+
+        grid.innerHTML = visibleList.map((ep, i) => {
+          const lb = isXyurei ? (tvSeasons.length > 1 ? `EP ${ep.number}` : ep.episode) : (d.kind === 'donghua' ? `EP ${ep.number}` : (ep.episode || `EP ${i + 1}`));
+          const kv = isXyurei ? ep.key : (d.kind === 'donghua' ? ep.number : ep.id);
+          const watched = isEpisodeWatched(d.kind, seriesKey, kv);
+          return `<button type="button" data-epv="${esc(kv)}" class="ep-btn ${watched ? 'opacity-65 border-purple-400/30' : ''}">${esc(lb)}${watched ? ' ✓' : ''}</button>`;
+        }).join('');
+        grid.querySelectorAll('[data-epv]').forEach((b) => b.addEventListener('click', () => {
+          const found = episodes.find((e) => String(isXyurei ? e.key : (d.kind === 'donghua' ? e.number : e.id)) === String(b.dataset.epv));
+          if (found) openEp(found);
+        }));
+      }
+      document.getElementById('det-season-sel')?.addEventListener('change', (e) => { d.selectedSeason = parseInt(e.target.value, 10) || 1; drawEps(); });
+      document.getElementById('ep-filter')?.addEventListener('input', (e) => { d.epFilter = e.target.value.trim(); drawEps(); });
+      document.getElementById('ep-mark-all')?.addEventListener('click', () => {
+        episodes.forEach((ep) => {
+          const kv = isXyurei ? ep.key : (d.kind === 'donghua' ? ep.number : ep.id);
+          markEpisodeWatched(d.kind, seriesKey, kv);
+        });
+        drawEps();
+        showToast('Semua episode ditandai sudah ditonton ✓');
+      });
+      document.getElementById('ep-sort')?.addEventListener('click', (e) => { d.epSort = d.epSort === 'desc' ? 'asc' : 'desc'; e.currentTarget.textContent = d.epSort === 'desc' ? 'Terbaru ↓' : 'Ep 1 ↑'; drawEps(); });
+      drawEps();
+
+      if (!isXyurei) hydratePosters([title]);
+    } catch (err) {
+      root.innerHTML = `<div class="panel-box p-6 space-y-4"><div class="text-base font-semibold text-white">Gagal memuat detail (${esc(err.message)})</div><button type="button" id="err-b" class="btn-primary">Kembali ke Beranda</button></div>`;
+      document.getElementById('err-b').addEventListener('click', () => navigate('home'));
+    }
+  }
+
+  // ==================== 10. HALAMAN WATCH / PLAYER ====================
+  function appendStartTime(url, sec) {
+    const s = Math.floor(Number(sec) || 0);
+    if (!url || s < 3) return url;
+    try {
+      const u = new URL(url);
+      if (/xyurei\.biz\.id/i.test(u.hostname)) return url;
+      if (/dailymotion|rumble|youtube|youtu\.be|vimeo/i.test(u.hostname)) {
+        u.searchParams.set('start', String(s));
+        return u.toString();
+      }
+      u.searchParams.set('t', String(s));
+      return u.toString();
+    } catch {
+      return url;
+    }
+  }
+
+  function openWatch({ kind, seriesKey, seriesTitle, poster = '', epParam = '', episodes = null, resumeSec = 0, preferredServer = '' }) {
+    state.watch = {
+      kind, seriesKey, seriesTitle: seriesTitle || seriesKey, poster, epParam,
+      episodes: Array.isArray(episodes) ? episodes : null,
+      resumeSec: Math.max(0, Math.floor(Number(resumeSec) || 0)),
+      preferredServer: String(preferredServer || ''),
+      streamData: null, serverIdx: 0, likedEp: false, commentSort: 'pop', showAllEps: false,
+    };
+    navigate('watch');
+  }
+
+  async function renderWatchPage() {
+    const root = document.getElementById('app-content');
+    const w = state.watch;
+    if (!w) { navigate('home'); return; }
+
+    const isXyurei = w.kind === 'movie' || w.kind === 'tv';
+
+    root.innerHTML = `
+      <div class="max-w-4xl mx-auto space-y-4">
+        <div class="aspect-video w-full rounded-xl bg-[#14111D] border border-white/10 skeleton"></div>
+        <div class="h-6 w-2/3 rounded skeleton"></div>
+        <div class="h-10 w-full rounded-full skeleton"></div>
+      </div>
+    `;
+
+    try {
+      if (!w.episodes) {
+        const detReq = isXyurei
+          ? movieGet(MOVIE_API_CONFIG.endpoints.detail(w.kind, w.seriesKey))
+          : apiGet(w.kind === 'donghua' ? API_CONFIG.endpoints.donghuaDetail(w.seriesKey) : API_CONFIG.endpoints.animeDetail(w.seriesKey));
+        detReq.then((det) => {
+          if (!det) return;
+          if (!w.poster && det.poster) w.poster = det.poster;
+          if (isXyurei && w.kind === 'tv') {
+            w.episodes = buildXyureiTvEpisodes(det.seasons);
+          } else if (Array.isArray(det.episodes)) {
+            w.episodes = det.episodes;
+          }
+          if (state.route === 'watch') updateWatchEpisodeNav();
+        }).catch(() => {});
+      }
+
+      let data = {};
+      let servers = [];
+      let parsedSeason = 1;
+      let parsedEp = 1;
+      if (isXyurei) {
         if (w.kind === 'tv') {
           const parts = String(w.epParam || '1:1').split(':');
           parsedSeason = Math.max(1, parseInt(parts[0], 10) || 1);
@@ -3777,15 +4181,12 @@
           episode: String(parsedEp || 1),
         });
         if (keySrv) qsFallback.set('key', keySrv);
-        const idlixStreamEndpoint = `${baseSrv}/api/idlix/stream?${qsFallback.toString()}`;
-
-        const idlixServerEntry = {
+        const idlixEntry = {
           name: 'IDLIX HLS (Tanpa Iklan)',
-          url: idlixStreamEndpoint,
+          url: `${baseSrv}/api/idlix/stream?${qsFallback.toString()}`,
           subtitle: '',
           kind: 'idlix-auto',
         };
-
         try {
           const idlixClean = await fetchIdlixCleanStream({
             title: w.seriesTitle,
@@ -3793,20 +4194,16 @@
             season: parsedSeason,
             episode: parsedEp,
           });
-          const cleanPayload = (idlixClean && typeof idlixClean.result === 'object' && idlixClean.result !== null)
-            ? idlixClean.result
-            : idlixClean;
-          if (cleanPayload && cleanPayload.m3u8_url) {
-            data.m3u8_url = cleanPayload.m3u8_url;
-            if (cleanPayload.subtitle_url) data.subtitle_url = cleanPayload.subtitle_url;
-            idlixServerEntry.url = cleanPayload.m3u8_url;
-            idlixServerEntry.subtitle = cleanPayload.subtitle_url || '';
-            idlixServerEntry.kind = 'hls';
+          if (idlixClean && idlixClean.m3u8_url) {
+            data.m3u8_url = idlixClean.m3u8_url;
+            if (idlixClean.subtitle_url) data.subtitle_url = idlixClean.subtitle_url;
+            idlixEntry.url = idlixClean.m3u8_url;
+            idlixEntry.subtitle = idlixClean.subtitle_url || '';
+            idlixEntry.kind = 'hls';
           }
         } catch {}
-
         servers = [
-          idlixServerEntry,
+          idlixEntry,
           { name: 'Server 1 (HD)', url: MOVIE_API_CONFIG.endpoints.playerUrl(w.seriesKey, w.kind, parsedSeason, parsedEp, 1), kind: 'iframe' },
           { name: 'Server 2 (Backup)', url: MOVIE_API_CONFIG.endpoints.playerUrl(w.seriesKey, w.kind, parsedSeason, parsedEp, 2), kind: 'iframe' },
         ];
@@ -4028,7 +4425,7 @@
             const rawResp = await fetchJsonWithTimeout(srv.url, IDLIX_STREAM_CONFIG.timeoutMs, 'IDLIX stream error');
             const payload = (rawResp && typeof rawResp.result === 'object' && rawResp.result !== null) ? rawResp.result : rawResp;
             if (payload && payload.m3u8_url) {
-              mountWatchStage({
+              await mountWatchStage({
                 name: srv.name,
                 url: payload.m3u8_url,
                 subtitle: payload.subtitle_url || '',
@@ -4954,7 +5351,7 @@
             <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
               <div class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Server IDLIX Bebas Iklan &amp; Cadangan Data</div>
               <form id="idlix-backend-form" class="flex flex-col sm:flex-row gap-2">
-                <input id="inp-idlix-url" type="url" value="${esc(IDLIX_STREAM_CONFIG.getBaseUrl())}" placeholder="https://yahosting.py-ynz.my.id" class="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#09080D] border border-white/12 text-xs text-white font-mono-code" />
+                <input id="inp-idlix-url" type="url" value="${esc(IDLIX_STREAM_CONFIG.getBaseUrl())}" placeholder="https://xxxx.trycloudflare.com" class="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#09080D] border border-white/12 text-xs text-white font-mono-code" />
                 <div class="flex gap-2">
                   <button type="submit" class="btn-primary !min-h-[38px] !py-1 !px-3.5 !text-xs">Simpan Server</button>
                   <button type="button" id="btn-ping-idlix" class="btn-secondary !min-h-[38px] !py-1 !px-3 !text-xs">Cek Koneksi</button>
@@ -5139,7 +5536,7 @@
         if (res && res.status) showToast(`Server IDLIX Online! (${res.base_url || base})`);
         else showToast('Server merespons tapi status belum aktif.');
       } catch {
-        showToast('Server IDLIX belum aktif. Jalankan idlix_server.py dulu.');
+        showToast('Server IDLIX belum aktif. Cek URL tunnel di Profil.');
       }
     });
 
