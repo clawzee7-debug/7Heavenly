@@ -547,7 +547,7 @@
     }
 
     if (!isSupabaseConfigured()) {
-      throw new Error('Isi SUPABASE_CONFIG.url dan SUPABASE_CONFIG.anonKey di bagian atas script.js');
+      throw new Error('Supabase belum dikonfigurasi');
     }
 
     const params = new URLSearchParams();
@@ -653,7 +653,1468 @@
     }
   }
 
+  // ==================== 2. STORAGE, AUTH & LEVELING ====================
+  const KEYS = {
+    users: '7h_v3_users',
+    session: '7h_v3_session',
+    stats: '7h_v3_stats',
+    favorites: '7h_v3_favorites',
+    history: '7h_v3_history',
+    comments: '7h_v3_comments',
+    posters: '7h_v3_posters',
+    playlists: '7h_v3_playlists',
+    watchedEps: '7h_v3_watched_eps',
+    serverPrefs: '7h_v3_server_prefs',
+    reactions: '7h_v3_reactions',
+    streak: '7h_v3_streak',
+    searchHist: '7h_v3_search_hist',
+    theme: '7h_v3_theme',
+    pollVote: '7h_v3_poll_vote',
+    queue: '7h_v3_queue',
+    lowData: '7h_v3_low_data',
+    colorGrade: '7h_v3_color_grade',
+    lastRoute: '7h_v3_last_route',
+  };
 
+  function loadJSON(key, fb) {
+    try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fb; }
+    catch { return fb; }
+  }
+  function saveJSON(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
+
+  function getSession() {
+    const session = loadJSON(KEYS.session, null);
+    if (!session || !Object.prototype.hasOwnProperty.call(session, 'pass')) return session;
+    const { pass, ...profile } = session;
+    saveJSON(KEYS.session, profile);
+    return profile;
+  }
+
+  function updateUserProfile(patch) {
+    const cur = getSession();
+    if (!cur) return null;
+    const updated = { ...cur, ...patch };
+    saveJSON(KEYS.session, updated);
+    const users = loadJSON(KEYS.users, []);
+    const idx = users.findIndex((u) => u.email === cur.email);
+    if (idx >= 0) {
+      users[idx] = { ...users[idx], ...patch };
+      saveJSON(KEYS.users, users);
+    }
+    renderTopProfile();
+    syncUserToCloud();
+    return updated;
+  }
+
+  function resizeImageFile(file, maxW, maxH, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Format gambar tidak didukung'));
+        img.onload = () => {
+          const ratio = Math.min(maxW / img.width, maxH / img.height, 1);
+          const w = Math.max(1, Math.round(img.width * ratio));
+          const h = Math.max(1, Math.round(img.height * ratio));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  const AVATAR_FRAMES = [
+    { id: 'none', name: 'Polos', cls: '', minLv: 1 },
+    { id: 'vortex', name: 'Royal Vortex', cls: 'av-frame-wrap av-frame-vortex', minLv: 1 },
+    { id: 'neon', name: 'Cyber Pulse', cls: 'av-frame-wrap av-frame-neon', minLv: 1 },
+    { id: 'sakura', name: 'Sakura Bloom', cls: 'av-frame-wrap av-frame-sakura', minLv: 2 },
+    { id: 'cyber', name: 'Emerald Matrix', cls: 'av-frame-wrap av-frame-cyber', minLv: 3 },
+    { id: 'flame', name: 'Sovereign Flame', cls: 'av-frame-wrap av-frame-flame', minLv: 4 },
+  ];
+
+  const NAME_STYLES = [
+    { id: 'default', name: 'Standar', cls: 'text-white' },
+    { id: 'aurora', name: 'Aurora Shimmer', cls: 'uname-aurora' },
+    { id: 'purple', name: 'Royal Glow', cls: 'uname-glow-purple' },
+    { id: 'gold', name: 'Sovereign Gold', cls: 'uname-glow-gold' },
+    { id: 'crimson', name: 'Crimson Neon', cls: 'uname-glow-crimson' },
+    { id: 'cyan', name: 'Cyan Electric', cls: 'uname-glow-cyan' },
+  ];
+
+  const WARDROBE = {
+    avatarFrame: { none: 'Tanpa bingkai', eclipse: 'Halo Gerhana', jade: 'Lingkar Giok', astral: 'Mahkota Astral', ember: 'Bara Senja' },
+    profileTitle: { none: 'Tanpa gelar', wanderer: 'Pengembara Langit Ketujuh', curator: 'Kurator Tengah Malam', stargazer: 'Penjaga Rasi', nightowl: 'Penonton Tengah Malam' },
+    bannerStyle: { original: 'Bawaan / galeri', sect: 'Puncak Sekte', tokyo: 'Neo Tokyo', astral: 'Observatorium Astral', ember: 'Langit Senja' },
+  };
+  function wardrobeChoice(key, value) {
+    return Object.hasOwn(WARDROBE[key], value) ? value : Object.keys(WARDROBE[key])[0];
+  }
+  function getFrameClass(id) {
+    const frame = wardrobeChoice('avatarFrame', id);
+    return frame === 'none' ? '' : `wardrobe-frame wardrobe-frame--${frame}`;
+  }
+
+  function getNameStyleClass(styleId) {
+    const s = NAME_STYLES.find((x) => x.id === styleId);
+    return s ? s.cls : 'text-white';
+  }
+
+  function spawnFloatingBurst(x, y, symbols = ['✨', '⚡', '🔥']) {
+    for (let i = 0; i < 6; i++) {
+      const el = document.createElement('span');
+      el.className = 'floating-burst';
+      el.textContent = symbols[i % symbols.length];
+      el.style.left = `${Math.max(12, Math.min(window.innerWidth - 32, x + (Math.random() * 54 - 27)))}px`;
+      el.style.top = `${Math.max(24, y - 8)}px`;
+      el.style.animationDelay = `${i * 0.04}s`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 1050);
+    }
+  }
+
+  function getStats() { return loadJSON(KEYS.stats, { xp: 0, epsWatched: 0, watchedKeys: [] }); }
+  function getRank(xp) {
+    const level = Math.floor((xp || 0) / 100) + 1;
+    const progress = (xp || 0) % 100;
+    let tier = 'Qi Condensation', grade = 'F', ring = 'purple';
+    if (level >= 15) { tier = 'Heavenly Sovereign'; grade = 'S'; ring = 'gold'; }
+    else if (level >= 10) { tier = 'Nascent Soul'; grade = 'A'; ring = 'gold'; }
+    else if (level >= 6) { tier = 'Golden Core'; grade = 'B'; ring = 'gold'; }
+    else if (level >= 3) { tier = 'Foundation'; grade = 'D'; ring = 'purple'; }
+    return { level, progress, tier, grade, ring };
+  }
+
+  function awardXP(amount, uniqueKey = null) {
+    const st = getStats();
+    if (uniqueKey) {
+      if (!Array.isArray(st.watchedKeys)) st.watchedKeys = [];
+      if (st.watchedKeys.includes(uniqueKey)) return;
+      st.watchedKeys.push(uniqueKey);
+      st.epsWatched = (st.epsWatched || 0) + 1;
+    }
+    const prevLv = getRank(st.xp).level;
+    st.xp = (st.xp || 0) + amount;
+    saveJSON(KEYS.stats, st);
+    renderTopProfile();
+    syncUserToCloud();
+    const cur = getRank(st.xp);
+    if (cur.level > prevLv) {
+      showToast(`🎉 Naik ke Level ${cur.level} (${cur.tier})!`);
+      spawnFloatingBurst(window.innerWidth / 2, 110, ['🎉', '⚡', '👑', '✨']);
+    }
+  }
+
+  function getWatchedEpSet() {
+    const arr = loadJSON(KEYS.watchedEps, []);
+    return new Set(Array.isArray(arr) ? arr : []);
+  }
+  function markEpisodeWatched(kind, seriesKey, epParam) {
+    if (!kind || !seriesKey || !epParam) return;
+    const set = getWatchedEpSet();
+    set.add(`${kind}:${seriesKey}:${epParam}`);
+    const list = [...set].slice(-600);
+    saveJSON(KEYS.watchedEps, list);
+  }
+  function isEpisodeWatched(kind, seriesKey, epParam) {
+    return getWatchedEpSet().has(`${kind}:${seriesKey}:${epParam}`);
+  }
+
+  function getPlaylists() {
+    const p = loadJSON(KEYS.playlists, []);
+    return Array.isArray(p) ? p : [];
+  }
+  function savePlaylists(list) {
+    saveJSON(KEYS.playlists, Array.isArray(list) ? list.slice(0, 30) : []);
+    syncUserToCloud();
+  }
+  function createPlaylist(name) {
+    const clean = String(name || '').trim().slice(0, 40);
+    if (!clean) return null;
+    const list = getPlaylists();
+    const item = { id: `pl_${Date.now().toString(36)}`, name: clean, items: [], createdAt: Date.now() };
+    list.unshift(item);
+    savePlaylists(list);
+    return item;
+  }
+  function addItemToPlaylist(playlistId, mediaItem) {
+    const list = getPlaylists();
+    const pl = list.find((p) => p.id === playlistId);
+    if (!pl) return false;
+    pl.items = Array.isArray(pl.items) ? pl.items : [];
+    const exists = pl.items.some((x) => String(x.kind) === String(mediaItem.kind) && String(x.key) === String(mediaItem.key));
+    if (exists) return false;
+    pl.items.unshift({ ...mediaItem, addedAt: Date.now() });
+    savePlaylists(list);
+    return true;
+  }
+  function removeItemFromPlaylist(playlistId, kind, key) {
+    const list = getPlaylists();
+    const pl = list.find((p) => p.id === playlistId);
+    if (!pl || !Array.isArray(pl.items)) return;
+    pl.items = pl.items.filter((x) => !(String(x.kind) === String(kind) && String(x.key) === String(key)));
+    savePlaylists(list);
+  }
+
+  function haptic(ms = 10) {
+    try { if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(ms); } catch {}
+  }
+
+  function applySavedTheme(themeName = null) {
+    const t = themeName || loadJSON(KEYS.theme, 'purple');
+    document.body.classList.remove('theme-crimson', 'theme-emerald', 'theme-gold', 'theme-amoled');
+    if (t && t !== 'purple') document.body.classList.add(`theme-${t}`);
+    saveJSON(KEYS.theme, t);
+  }
+
+  function applyLowDataMode(val = null) {
+    const on = val !== null ? Boolean(val) : Boolean(loadJSON(KEYS.lowData, false));
+    document.body.classList.toggle('low-data-mode', on);
+    saveJSON(KEYS.lowData, on);
+    return on;
+  }
+
+  // === ATOMIC CLOUD SOCIAL SYNC (SUBCOLLECTION COMMENTS & ATOMIC INCREMENT REACTIONS) ===
+  function safeDocId(epKey) {
+    return String(epKey || 'ep').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  }
+
+  async function pullEpisodeSocialFromCloud(epKey, onUpdate) {
+    if (!fbDb || !epKey) return;
+    const docRef = fbDb.collection('episode_social').doc(safeDocId(epKey));
+    try {
+      const [metaRes, subRes] = await Promise.allSettled([
+        withTimeout(docRef.get(), 3500),
+        withTimeout(docRef.collection('comments').orderBy('createdAt', 'desc').limit(50).get(), 3500),
+      ]);
+      let changed = false;
+      const incoming = [];
+      if (subRes.status === 'fulfilled' && subRes.value && !subRes.value.empty) {
+        subRes.value.forEach((doc) => {
+          const item = doc.data();
+          if (item && item.id) incoming.push(item);
+        });
+      }
+      if (metaRes.status === 'fulfilled' && metaRes.value && metaRes.value.exists) {
+        const d = metaRes.value.data() || {};
+        if (Array.isArray(d.comments)) d.comments.forEach((c) => { if (c && c.id) incoming.push(c); });
+        if (d.reactions && typeof d.reactions === 'object') {
+          const allR = loadJSON(KEYS.reactions, {});
+          const cur = allR[epKey] || { fire: 12, cry: 4, mind: 7, laugh: 5, userPick: '' };
+          allR[epKey] = {
+            fire: Math.max(0, 12 + (Number(d.reactions.fire) || 0)),
+            cry: Math.max(0, 4 + (Number(d.reactions.cry) || 0)),
+            mind: Math.max(0, 7 + (Number(d.reactions.mind) || 0)),
+            laugh: Math.max(0, 5 + (Number(d.reactions.laugh) || 0)),
+            userPick: cur.userPick || '',
+          };
+          saveJSON(KEYS.reactions, allR);
+          changed = true;
+        }
+      }
+      if (incoming.length) {
+        const allC = loadJSON(KEYS.comments, {});
+        const local = Array.isArray(allC[epKey]) ? allC[epKey] : [];
+        const map = new Map();
+        [...local, ...incoming].forEach((c) => { if (c && c.id) map.set(c.id, { ...(map.get(c.id) || {}), ...c }); });
+        allC[epKey] = [...map.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 60);
+        saveJSON(KEYS.comments, allC);
+        changed = true;
+      }
+      if (changed && typeof onUpdate === 'function') onUpdate();
+    } catch {}
+  }
+
+  function pushCommentToCloud(epKey, commentObj) {
+    if (!fbDb || !epKey || !commentObj || !commentObj.id) return;
+    try {
+      const docRef = fbDb.collection('episode_social').doc(safeDocId(epKey));
+      docRef.collection('comments').doc(commentObj.id).set(commentObj).catch(() => {});
+    } catch {}
+  }
+
+  function pushReactionDeltaToCloud(epKey, prevPick, nextPick) {
+    if (!fbDb || !epKey || prevPick === nextPick) return;
+    const FV = window.firebase?.firestore?.FieldValue;
+    if (!FV || typeof FV.increment !== 'function') return;
+    const patch = { updatedAt: Date.now() };
+    const reactionsPatch = {};
+    if (prevPick) reactionsPatch[prevPick] = FV.increment(-1);
+    if (nextPick) reactionsPatch[nextPick] = FV.increment(1);
+    patch.reactions = reactionsPatch;
+    try {
+      fbDb.collection('episode_social').doc(safeDocId(epKey)).set(patch, { merge: true }).catch(() => {});
+    } catch {}
+  }
+
+  // === BACKUP & RESTORE JSON ENGINE ===
+  function exportAccountBackupJSON() {
+    const payload = {
+      app: '7HEAVENLY',
+      version: '5.0',
+      exportedAt: new Date().toISOString(),
+      data: {
+        session: getSession(),
+        stats: loadJSON(KEYS.stats, null),
+        favorites: loadJSON(KEYS.favorites, []),
+        history: loadJSON(KEYS.history, []),
+        playlists: loadJSON(KEYS.playlists, []),
+        queue: loadJSON(KEYS.queue, []),
+        watchedEps: loadJSON(KEYS.watchedEps, []),
+        streak: loadJSON(KEYS.streak, null),
+        theme: loadJSON(KEYS.theme, 'purple'),
+      },
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `7heavenly-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast('File backup JSON berhasil diunduh!');
+  }
+
+  function importAccountBackupFile(file, onDone) {
+    const reader = new FileReader();
+    reader.onerror = () => showToast('Gagal membaca file backup.');
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        const d = parsed && parsed.data ? parsed.data : parsed;
+        if (!d || typeof d !== 'object' || Array.isArray(d) || !Object.keys(d).some((key) =>
+          ['session', 'stats', 'favorites', 'history', 'playlists', 'queue', 'watchedEps', 'streak', 'theme'].includes(key)
+        )) throw new Error('Format JSON tidak valid.');
+        if (d.stats != null && (typeof d.stats !== 'object' || Array.isArray(d.stats) ||
+          !Number.isFinite(d.stats.xp) || !Number.isFinite(d.stats.epsWatched) || !Array.isArray(d.stats.watchedKeys))) {
+          throw new Error('Statistik backup tidak valid.');
+        }
+        if (d.stats) saveJSON(KEYS.stats, d.stats);
+        if (Array.isArray(d.favorites)) saveJSON(KEYS.favorites, d.favorites);
+        if (Array.isArray(d.history)) saveJSON(KEYS.history, d.history);
+        if (Array.isArray(d.playlists)) saveJSON(KEYS.playlists, d.playlists);
+        if (Array.isArray(d.queue)) saveJSON(KEYS.queue, d.queue);
+        if (Array.isArray(d.watchedEps)) saveJSON(KEYS.watchedEps, d.watchedEps);
+        if (d.streak) saveJSON(KEYS.streak, d.streak);
+        if (d.theme) applySavedTheme(d.theme);
+        if (d.session && !getSession()) saveJSON(KEYS.session, d.session);
+        renderTopProfile();
+        syncUserToCloud();
+        showToast('Backup akun berhasil dipulihkan!');
+        if (typeof onDone === 'function') onDone();
+      } catch (err) {
+        showToast(err.message || 'Gagal membaca file backup.');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // === VISUAL VIP MEMBER ID CARD (CANVAS PNG GENERATOR) ===
+  function openMemberIdCardSheet(user, st, rk) {
+    openBottomSheet({
+      title: 'Kartu VIP Member 7HEAVENLY',
+      subtitle: 'Unduh gambar PNG siap pamer ke Discord, WA, atau IG',
+      html: `
+        <div class="space-y-3.5">
+          <div class="rounded-xl overflow-hidden border border-white/15 bg-[#09080D]">
+            <canvas id="vip-card-canvas" width="900" height="500" class="w-full h-auto block"></canvas>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btn-dl-vip-png" class="btn-primary flex-1 !justify-center !text-xs">⬇ Unduh PNG HD</button>
+            <button type="button" id="btn-copy-vip-txt" class="btn-secondary !text-xs">📋 Salin Teks</button>
+          </div>
+        </div>
+      `,
+      onMount: (body) => {
+        const cv = body.querySelector('#vip-card-canvas');
+        if (!cv) return;
+        const ctx = cv.getContext('2d');
+        const accent = user.accent || '#7C3AED';
+        const streak = getDailyStreak();
+
+        const drawCard = (avImg = null) => {
+          // Background gradient
+          const grad = ctx.createLinearGradient(0, 0, 900, 500);
+          grad.addColorStop(0, '#130D24');
+          grad.addColorStop(0.55, '#0B0A12');
+          grad.addColorStop(1, '#1A1030');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 900, 500);
+
+          // Decorative ambient glow circles
+          const glow1 = ctx.createRadialGradient(780, 90, 10, 780, 90, 260);
+          glow1.addColorStop(0, `${accent}66`);
+          glow1.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = glow1;
+          ctx.fillRect(0, 0, 900, 500);
+
+          const glow2 = ctx.createRadialGradient(140, 440, 10, 140, 440, 240);
+          glow2.addColorStop(0, 'rgba(245, 158, 11, 0.22)');
+          glow2.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = glow2;
+          ctx.fillRect(0, 0, 900, 500);
+
+          // Outer VIP border
+          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(20, 20, 860, 460);
+
+          // Header brand
+          ctx.fillStyle = '#C4B5FD';
+          ctx.font = 'bold 20px monospace';
+          ctx.fillText('7HEAVENLY · VIP MEMBER PASS', 52, 68);
+          ctx.fillStyle = '#E5C07B';
+          ctx.font = 'bold 18px monospace';
+          ctx.fillText(`RANK ${rk.grade} · LV.${rk.level}`, 700, 68);
+
+          // Avatar Circle + Frame
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(130, 196, 68, 0, Math.PI * 2);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 6;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(130, 196, 62, 0, Math.PI * 2);
+          ctx.clip();
+          if (avImg) {
+            ctx.drawImage(avImg, 68, 134, 124, 124);
+          } else {
+            ctx.fillStyle = accent;
+            ctx.fillRect(68, 134, 124, 124);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 44px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText((user.username || '7H').slice(0, 2).toUpperCase(), 130, 212);
+            ctx.textAlign = 'left';
+          }
+          ctx.restore();
+
+          // Username & Title
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 42px sans-serif';
+          ctx.fillText((user.username || 'Member').slice(0, 20), 226, 178);
+
+          ctx.fillStyle = '#C4B5FD';
+          ctx.font = 'bold 20px monospace';
+          ctx.fillText(`${rk.tier}${user.titleBadge ? ` · [${user.titleBadge}]` : ''}`, 226, 214);
+
+          ctx.fillStyle = '#A6A0B8';
+          ctx.font = '18px sans-serif';
+          ctx.fillText((user.bio || 'Enter The World Beyond Imagination.').slice(0, 48), 226, 248);
+
+          // XP Bar
+          ctx.fillStyle = 'rgba(255,255,255,0.12)';
+          ctx.fillRect(52, 294, 796, 14);
+          ctx.fillStyle = accent;
+          ctx.fillRect(52, 294, Math.max(24, Math.round(796 * (rk.progress / 100))), 14);
+          ctx.fillStyle = '#D6D1E5';
+          ctx.font = '15px monospace';
+          ctx.fillText(`TOTAL XP: ${st.xp || 0}   |   PROGRESS: ${rk.progress}/100 KE LV.${rk.level + 1}`, 52, 332);
+
+          // Stat Boxes
+          const statsRow = [
+            { lbl: 'EPISODE DITONTON', val: `${st.epsWatched || 0} EP` },
+            { lbl: 'DAILY STREAK', val: `${streak.count} HARI` },
+            { lbl: 'KOLEKSI FAVORIT', val: `${getFavorites().length} JUDUL` },
+            { lbl: 'PLAYLIST', val: `${getPlaylists().length} LIST` },
+          ];
+          statsRow.forEach((bx, idx) => {
+            const x = 52 + idx * 204;
+            ctx.fillStyle = 'rgba(255,255,255,0.05)';
+            ctx.fillRect(x, 360, 186, 86);
+            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(x, 360, 186, 86);
+            ctx.fillStyle = '#A6A0B8';
+            ctx.font = 'bold 12px monospace';
+            ctx.fillText(bx.lbl, x + 16, 388);
+            ctx.fillStyle = idx === 1 ? '#E5C07B' : '#FFFFFF';
+            ctx.font = 'bold 26px monospace';
+            ctx.fillText(bx.val, x + 16, 426);
+          });
+        };
+
+        if (user.avatar) {
+          const im = new Image();
+          im.crossOrigin = 'anonymous';
+          im.onload = () => drawCard(im);
+          im.onerror = () => drawCard(null);
+          im.src = user.avatar;
+        } else {
+          drawCard(null);
+        }
+
+        body.querySelector('#btn-dl-vip-png')?.addEventListener('click', () => {
+          haptic(12);
+          try {
+            const a = document.createElement('a');
+            a.download = `7heavenly-vip-${(user.username || 'member').replace(/[^a-z0-9]/gi, '_')}.png`;
+            a.href = cv.toDataURL('image/png');
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            showToast('Kartu VIP PNG berhasil diunduh!');
+          } catch {
+            showToast('Gagal ekspor PNG. Gunakan screenshot layar.');
+          }
+        });
+
+        body.querySelector('#btn-copy-vip-txt')?.addEventListener('click', () => {
+          const cardTxt = `🪪 7HEAVENLY MEMBER ID
+👤 ${user.username}${user.titleBadge ? ` [${user.titleBadge}]` : ''}
+⚡ Lv.${rk.level} (${rk.tier}) · ${st.xp} XP
+🎬 ${st.epsWatched} Episode · 🔥 Streak ${streak.count} Hari`;
+          if (navigator.clipboard) navigator.clipboard.writeText(cardTxt).then(() => showToast('Teks ID Card disalin!')).catch(() => showToast(cardTxt));
+          else showToast(cardTxt);
+        });
+      },
+    });
+  }
+
+  function getServerPref(kind, seriesKey) {
+    const map = loadJSON(KEYS.serverPrefs, {});
+    return map[`${kind}:${seriesKey}`] || '';
+  }
+  function setServerPref(kind, seriesKey, srvName) {
+    if (!kind || !seriesKey || !srvName) return;
+    const map = loadJSON(KEYS.serverPrefs, {});
+    map[`${kind}:${seriesKey}`] = srvName;
+    saveJSON(KEYS.serverPrefs, map);
+  }
+
+  function getEpReactions(epKey) {
+    const all = loadJSON(KEYS.reactions, {});
+    return all[epKey] || { fire: 12, cry: 4, mind: 7, laugh: 5, userPick: '' };
+  }
+  function toggleEpReaction(epKey, type) {
+    const all = loadJSON(KEYS.reactions, {});
+    const cur = all[epKey] || { fire: 12, cry: 4, mind: 7, laugh: 5, userPick: '' };
+    const prevPick = cur.userPick || '';
+    if (cur.userPick === type) {
+      cur[type] = Math.max(0, (cur[type] || 1) - 1);
+      cur.userPick = '';
+    } else {
+      if (cur.userPick && cur[cur.userPick] > 0) cur[cur.userPick] -= 1;
+      cur[type] = (cur[type] || 0) + 1;
+      cur.userPick = type;
+    }
+    all[epKey] = cur;
+    saveJSON(KEYS.reactions, all);
+    pushReactionDeltaToCloud(epKey, prevPick, cur.userPick);
+    return cur;
+  }
+
+  function getDailyStreak() {
+    return loadJSON(KEYS.streak, { count: 1, lastDay: '', best: 1 });
+  }
+  function recordDailyStreak() {
+    const today = new Date().toISOString().slice(0, 10);
+    const s = getDailyStreak();
+    if (s.lastDay === today) return s;
+    const yest = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const nextCount = s.lastDay === yest ? (Number(s.count) || 1) + 1 : 1;
+    const next = { count: nextCount, lastDay: today, best: Math.max(Number(s.best) || 1, nextCount) };
+    saveJSON(KEYS.streak, next);
+    return next;
+  }
+
+  function getUnlockedBadges() {
+    const st = getStats();
+    const favs = getFavorites();
+    const streak = getDailyStreak();
+    const hr = new Date().getHours();
+    const badges = [
+      { id: 'newcomer', icon: '🌱', title: 'Pendatang Baru', desc: 'Bergabung di 7HEAVENLY', unlocked: true },
+      { id: 'marathon', icon: '🔥', title: 'Marathoner', desc: 'Tonton minimal 5 episode', unlocked: (st.epsWatched || 0) >= 5 },
+      { id: 'cultivator', icon: '⚡', title: 'Kultivator Sejati', desc: 'Kumpulkan 300+ XP', unlocked: (st.xp || 0) >= 300 },
+      { id: 'collector', icon: '🔖', title: 'Kolektor', desc: 'Simpan 3+ judul ke Favorit', unlocked: favs.length >= 3 },
+      { id: 'nightowl', icon: '🦉', title: 'Kelelawar Malam', desc: 'Aktif nonton lewat tengah malam', unlocked: hr >= 0 && hr <= 4 || (st.xp || 0) >= 500 },
+      { id: 'streaker', icon: '📆', title: 'Setia Harian', desc: 'Streak nonton 2+ hari', unlocked: (streak.best || 1) >= 2 },
+    ];
+    return badges;
+  }
+
+  function getSearchHistory() {
+    const arr = loadJSON(KEYS.searchHist, []);
+    return Array.isArray(arr) ? arr : [];
+  }
+  function pushSearchHistory(q) {
+    const clean = String(q || '').trim();
+    if (!clean) return;
+    const next = [clean, ...getSearchHistory().filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 8);
+    saveJSON(KEYS.searchHist, next);
+  }
+
+  function getFavorites() { return loadJSON(KEYS.favorites, []); }
+  function isFavorited(kind, key) { return getFavorites().some((f) => f.kind === kind && f.key === key); }
+  function toggleFavorite(item) {
+    if (!getSession()) {
+      showToast('Masuk akun dulu untuk menyimpan Favorit.');
+      openAuthModal('login');
+      return false;
+    }
+    let list = getFavorites();
+    if (list.some((f) => f.kind === item.kind && f.key === item.key)) {
+      saveJSON(KEYS.favorites, list.filter((f) => !(f.kind === item.kind && f.key === item.key)));
+      showToast('Dihapus dari Favorit.');
+      return false;
+    }
+    list.unshift({ ...item, savedAt: Date.now() });
+    saveJSON(KEYS.favorites, list.slice(0, 60));
+    syncUserToCloud();
+    showToast('Ditambahkan ke Favorit.');
+    return true;
+  }
+
+  function getHistory() { return loadJSON(KEYS.history, []); }
+  function recordHistory(entry) {
+    let list = getHistory().filter((h) => !(h.kind === entry.kind && h.seriesKey === entry.seriesKey));
+    list.unshift({ ...entry, watchedAt: Date.now() });
+    saveJSON(KEYS.history, list.slice(0, 30));
+    syncUserToCloud();
+  }
+  function removeHistory(kind, seriesKey) {
+    saveJSON(KEYS.history, getHistory().filter((h) => !(h.kind === kind && h.seriesKey === seriesKey)));
+  }
+
+  function getComments(epKey) {
+    const all = loadJSON(KEYS.comments, {});
+    return Array.isArray(all[epKey]) ? all[epKey] : [];
+  }
+  function isSpoilerText(txt) {
+    return /\b(spoiler|mati|tewas|dibunuh|ending|khianat|bocoran)\b/i.test(String(txt || ''));
+  }
+
+  function addComment(epKey, text, forceSpoiler = false) {
+    const user = getSession();
+    if (!user) { openAuthModal('login'); return false; }
+    const rk = getRank(getStats().xp);
+    const all = loadJSON(KEYS.comments, {});
+    const list = Array.isArray(all[epKey]) ? all[epKey] : [];
+    const newCommentObj = {
+      id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      user: user.username,
+      avatar: user.avatar || '',
+      accent: user.accent || '#7C3AED',
+      avatarFrame: user.avatarFrame || 'vortex',
+      nameStyle: user.nameStyle || 'default',
+      titleBadge: user.titleBadge || '',
+      level: rk.level,
+      grade: rk.grade,
+      ring: rk.ring,
+      likes: 0,
+      liked: false,
+      spoiler: Boolean(forceSpoiler || isSpoilerText(text)),
+      text,
+      createdAt: Date.now(),
+    };
+    list.unshift(newCommentObj);
+    all[epKey] = list.slice(0, 60);
+    saveJSON(KEYS.comments, all);
+    pushCommentToCloud(epKey, newCommentObj);
+    return newCommentObj;
+  }
+  function toggleCommentLike(epKey, cid) {
+    const all = loadJSON(KEYS.comments, {});
+    const list = Array.isArray(all[epKey]) ? all[epKey] : [];
+    const target = list.find((c) => c.id === cid);
+    if (!target) return;
+    target.liked = !target.liked;
+    target.likes = Math.max(0, (target.likes || 0) + (target.liked ? 1 : -1));
+    all[epKey] = list;
+    saveJSON(KEYS.comments, all);
+  }
+
+  // ==================== 3. PROACTIVE POSTER ENGINE ====================
+  const posterCache = loadJSON(KEYS.posters, {});
+  const pendingPosters = new Map();
+
+  function savePosterCache(k, url) {
+    posterCache[k] = url;
+    const ks = Object.keys(posterCache);
+    if (ks.length > 260) delete posterCache[ks[0]];
+    saveJSON(KEYS.posters, posterCache);
+  }
+
+  function isBlockedHost(url) { return /animexin\.dev/i.test(String(url || '')); }
+
+  function fallbackPosterSVG(label) {
+    const safe = encodeURIComponent(String(label || '7HEAVENLY').slice(0, 20));
+    return `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'><rect width='300' height='450' fill='%2314111D'/><rect x='20' y='20' width='260' height='410' rx='12' fill='none' stroke='%236D28D9' stroke-opacity='0.35'/><text x='150' y='196' fill='%23C4B5FD' font-family='sans-serif' font-weight='800' font-size='28' text-anchor='middle'>7H</text><text x='150' y='254' fill='%23EEEEEE' font-family='sans-serif' font-weight='600' font-size='13' text-anchor='middle'>${safe}</text></svg>`;
+  }
+
+  function getSearchVariants(rawTitle) {
+    const norm = String(rawTitle || '').replace(/[’‘`]/g, "'").replace(/Subtitle.*$/i, '').trim();
+    const out = [];
+    const bracket = norm.match(/\[([^\]]+)\]/);
+    const clean = norm
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/\([^)]*\)/g, '')
+      .replace(/Season\s*\d+/i, '')
+      .replace(/\bS\d+\b/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (clean) out.push(clean);
+    if (bracket && bracket[1] && bracket[1].length > 2 && !/^\d+$/.test(bracket[1])) {
+      out.push(bracket[1].replace(/Season\s*\d+/i, '').trim());
+    }
+    if (!out.length && norm) out.push(norm);
+    return [...new Set(out)];
+  }
+
+  function getPosterSrc(rawUrl, title) {
+    const key = String(title || '').toLowerCase().trim();
+    if (posterCache[key]) return posterCache[key];
+    if (rawUrl && !isBlockedHost(rawUrl)) return rawUrl;
+    return fallbackPosterSVG(title);
+  }
+
+  async function fetchKitsuCover(title) {
+    for (const q of getSearchVariants(title)) {
+      try {
+        const r = await fetch(`https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(q)}&page[limit]=1`, {
+          headers: { Accept: 'application/vnd.api+json' },
+        });
+        if (!r.ok) continue;
+        const j = await r.json();
+        const imgs = j?.data?.[0]?.attributes?.posterImage;
+        const url = imgs?.large || imgs?.medium || imgs?.original || null;
+        if (url) return url;
+      } catch {}
+    }
+    return null;
+  }
+
+  async function fetchAniListBatch(titles) {
+    const list = titles.slice(0, 10);
+    if (!list.length) return {};
+    const fields = list.map((t, i) => {
+      const q = (getSearchVariants(t)[0] || t).replace(/["\\]/g, '');
+      return `m${i}: Media(search: "${q}", type: ANIME) { coverImage { extraLarge large } }`;
+    });
+    try {
+      const r = await fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: `query { ${fields.join(' ')} }` }),
+      });
+      if (!r.ok) return {};
+      const j = await r.json();
+      const map = {};
+      list.forEach((t, i) => {
+        const img = j?.data?.[`m${i}`]?.coverImage?.extraLarge || j?.data?.[`m${i}`]?.coverImage?.large || null;
+        if (img) map[t.toLowerCase().trim()] = img;
+      });
+      return map;
+    } catch { return {}; }
+  }
+
+  function applyPosterToDOM(titleKey, url) {
+    document.querySelectorAll('img[data-poster-key]').forEach((img) => {
+      if (img.dataset.posterKey === titleKey && img.src !== url) img.src = url;
+    });
+  }
+
+  async function hydratePosters(titles) {
+    const unique = [...new Set(titles.filter(Boolean).map((t) => String(t).trim()))];
+    const missing = unique.filter((t) => !posterCache[t.toLowerCase()]);
+    if (!missing.length) return;
+
+    for (let i = 0; i < missing.length; i += 10) {
+      const batch = await fetchAniListBatch(missing.slice(i, i + 10));
+      Object.entries(batch).forEach(([k, url]) => {
+        savePosterCache(k, url);
+        applyPosterToDOM(k, url);
+      });
+    }
+
+    const left = missing.filter((t) => !posterCache[t.toLowerCase()]);
+    for (let i = 0; i < left.length; i += 4) {
+      await Promise.all(left.slice(i, i + 4).map(async (t) => {
+        const url = await fetchKitsuCover(t);
+        if (url) {
+          const k = t.toLowerCase();
+          savePosterCache(k, url);
+          applyPosterToDOM(k, url);
+        }
+      }));
+    }
+  }
+
+  window.rescuePoster = async function (imgEl, title) {
+    if (!imgEl || imgEl.dataset.rescued === 'done') return;
+    const key = String(title || '').toLowerCase().trim();
+    if ((imgEl.dataset.rescued || '0') === '0') {
+      imgEl.dataset.rescued = '1';
+      if (posterCache[key]) { imgEl.src = posterCache[key]; return; }
+      if (!pendingPosters.has(key)) {
+        pendingPosters.set(key, fetchKitsuCover(title).finally(() => pendingPosters.delete(key)));
+      }
+      const cover = await pendingPosters.get(key);
+      if (cover) { savePosterCache(key, cover); imgEl.src = cover; return; }
+    }
+    imgEl.dataset.rescued = 'done';
+    imgEl.src = fallbackPosterSVG(title);
+  };
+
+  // ==================== 4. HELPERS & UI UTILITIES ====================
+  const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let activeVT = null;
+  let heroTimer = null;
+  let watchTimer = null;
+  let activeHls = null;
+  let activeRoomUnsub = null;
+  let sleepTimeout = null;
+  let sleepMins = 0;
+  let autoNextTimer = null;
+  let danmakuBootTimer = null;
+  let danmakuLoopTimer = null;
+
+  function stopWatchTimer() {
+    if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+  }
+
+  function stopSleepTimer() {
+    if (sleepTimeout) { clearTimeout(sleepTimeout); sleepTimeout = null; }
+    sleepMins = 0;
+  }
+
+  function stopAutoNextTimer() {
+    if (autoNextTimer) { clearInterval(autoNextTimer); autoNextTimer = null; }
+  }
+
+  function stopDanmakuBoot() {
+    if (danmakuBootTimer) { clearTimeout(danmakuBootTimer); danmakuBootTimer = null; }
+    if (danmakuLoopTimer) { clearInterval(danmakuLoopTimer); danmakuLoopTimer = null; }
+  }
+
+  function stopRoomListener() {
+    if (typeof activeRoomUnsub === 'function') {
+      try { activeRoomUnsub(); } catch {}
+    }
+    activeRoomUnsub = null;
+  }
+
+  function destroyHls() {
+    if (activeHls) {
+      try { activeHls.destroy(); } catch {}
+      activeHls = null;
+    }
+  }
+
+  // === WATCH QUEUE (ANTREAN TONTONAN) ===
+  function getWatchQueue() {
+    const q = loadJSON(KEYS.queue, []);
+    return Array.isArray(q) ? q : [];
+  }
+  function isInWatchQueue(kind, key) {
+    return getWatchQueue().some((x) => String(x.kind) === String(kind) && String(x.key) === String(key));
+  }
+  function toggleWatchQueue(item) {
+    let list = getWatchQueue();
+    const exists = list.some((x) => String(x.kind) === String(item.kind) && String(x.key) === String(item.key));
+    if (exists) {
+      list = list.filter((x) => !(String(x.kind) === String(item.kind) && String(x.key) === String(item.key)));
+      saveJSON(KEYS.queue, list);
+      syncUserToCloud();
+      showToast('Dihapus dari Antrean.');
+      return false;
+    }
+    list.push({ ...item, queuedAt: Date.now() });
+    saveJSON(KEYS.queue, list.slice(-40));
+    syncUserToCloud();
+    showToast(`Ditambahkan ke Antrean (${list.length})`);
+    return true;
+  }
+  function removeWatchQueueItem(kind, key) {
+    const next = getWatchQueue().filter((x) => !(String(x.kind) === String(kind) && String(x.key) === String(key)));
+    saveJSON(KEYS.queue, next);
+    syncUserToCloud();
+  }
+
+  // === ADAPTIVE AMBIENT COLOR EXTRACTOR ===
+  function hashTitleToAmbientRGB(seed) {
+    const palette = [
+      '124, 58, 237',  // Royal Violet
+      '217, 70, 239',  // Fuchsia Neon
+      '14, 165, 233',  // Ocean Cyan
+      '239, 68, 68',   // Crimson Cinema
+      '245, 158, 11',  // Warm Amber
+      '16, 185, 129',  // Emerald Glow
+      '99, 102, 241',  // Indigo Aura
+    ];
+    let h = 0;
+    const str = String(seed || '7HEAVENLY');
+    for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+    return palette[Math.abs(h) % palette.length];
+  }
+
+  function applyAmbientColorFromPoster(imgUrl, seedTitle = '') {
+    const fallbackRgb = hashTitleToAmbientRGB(seedTitle || imgUrl);
+    document.documentElement.style.setProperty('--7h-ambient-rgb', fallbackRgb);
+    if (!imgUrl || String(imgUrl).startsWith('data:')) return;
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = 10;
+          cv.height = 10;
+          const ctx = cv.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0, 10, 10);
+          const data = ctx.getImageData(0, 0, 10, 10).data;
+          let r = 0, g = 0, b = 0, count = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            if (lum > 35 && lum < 225) {
+              r += data[i]; g += data[i + 1]; b += data[i + 2]; count++;
+            }
+          }
+          if (count > 0) {
+            const ar = Math.min(240, Math.round(r / count * 1.15));
+            const ag = Math.min(240, Math.round(g / count * 1.15));
+            const ab = Math.min(240, Math.round(b / count * 1.15));
+            document.documentElement.style.setProperty('--7h-ambient-rgb', `${ar}, ${ag}, ${ab}`);
+          }
+        } catch {}
+      };
+      img.src = imgUrl;
+    } catch {}
+  }
+
+  // === MOBILE BOTTOM SHEET ENGINE ===
+  function closeBottomSheet() {
+    const bd = document.getElementById('7h-sheet-backdrop');
+    if (bd) bd.classList.remove('open');
+  }
+
+  function openBottomSheet({ title = '', subtitle = '', html = '', onMount = null }) {
+    let bd = document.getElementById('7h-sheet-backdrop');
+    if (!bd) {
+      bd = document.createElement('div');
+      bd.id = '7h-sheet-backdrop';
+      bd.innerHTML = `<div id="7h-sheet-panel" role="dialog" aria-modal="true"></div>`;
+      bd.addEventListener('click', (e) => { if (e.target === bd) closeBottomSheet(); });
+      document.body.appendChild(bd);
+    }
+    const panel = document.getElementById('7h-sheet-panel');
+    panel.innerHTML = `
+      <div id="7h-sheet-handle" class="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3 cursor-grab"></div>
+      <div class="flex items-start justify-between gap-3 mb-3.5">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-white truncate">${esc(title)}</h3>
+          ${subtitle ? `<p class="text-xs text-[#A6A0B8] mt-0.5 truncate">${esc(subtitle)}</p>` : ''}
+        </div>
+        <button type="button" id="7h-sheet-close" aria-label="Tutup" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-[#A6A0B8] hover:text-white shrink-0">✕</button>
+      </div>
+      <div id="7h-sheet-body">${html}</div>
+    `;
+    document.getElementById('7h-sheet-close').addEventListener('click', closeBottomSheet);
+
+    // Touch swipe-down to dismiss
+    let sy = 0;
+    const handle = document.getElementById('7h-sheet-handle');
+    panel.ontouchstart = (e) => { if (panel.scrollTop <= 0) sy = e.touches[0].clientY; else sy = 0; };
+    panel.ontouchend = (e) => {
+      if (sy && e.changedTouches[0].clientY - sy > 70) closeBottomSheet();
+      sy = 0;
+    };
+    if (handle) handle.onclick = closeBottomSheet;
+
+    requestAnimationFrame(() => bd.classList.add('open'));
+    icons();
+    if (typeof onMount === 'function') onMount(document.getElementById('7h-sheet-body'));
+  }
+
+  function openQueueSheet() {
+    const q = getWatchQueue();
+    openBottomSheet({
+      title: `Antrean Tontonan (${q.length})`,
+      subtitle: 'Tonton berurutan atau kelola daftar antrean kamu',
+      html: q.length ? `
+        <div class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5">
+          ${q.map((item, i) => `
+            <div class="p-2.5 rounded-xl bg-[#09080D] border border-white/10 flex items-center justify-between gap-3">
+              <button type="button" data-qplay-idx="${i}" class="flex items-center gap-3 min-w-0 flex-1 text-left">
+                <img src="${esc(getPosterSrc(item.poster, item.title))}" alt="" referrerpolicy="no-referrer" class="w-10 h-14 rounded-md object-cover bg-[#1B1728] shrink-0" />
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-white truncate">${esc(item.title)}</div>
+                  <div class="text-[10px] font-mono-code text-purple-300 uppercase mt-0.5">#${i + 1} · ${esc(item.kind)}</div>
+                </div>
+              </button>
+              <button type="button" data-qdel-k="${esc(item.kind)}" data-qdel-id="${esc(item.key)}" aria-label="Hapus" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-rose-500/20 text-[#A6A0B8] hover:text-rose-300 flex items-center justify-center shrink-0">✕</button>
+            </div>
+          `).join('')}
+        </div>
+        <div class="pt-3 flex justify-between items-center border-t border-white/10 mt-3">
+          <button type="button" id="q-clear-all" class="text-xs text-rose-400 hover:text-rose-300">Kosongkan Antrean</button>
+          <button type="button" id="q-play-first" class="btn-primary !min-h-[36px] !py-1 !px-4 !text-xs">▶ Putar #1</button>
+        </div>
+      ` : `<div class="p-5 text-center text-xs text-[#A6A0B8] rounded-xl bg-[#09080D] border border-white/10">Antrean kosong. Klik ikon <strong class="text-white">+</strong> pada poster mana pun untuk menambahkan ke antrean.</div>`,
+      onMount: (body) => {
+        const launchItem = (it) => {
+          closeBottomSheet();
+          if (it.kind === 'anime-query') openAnimeByQuery(it.key);
+          else openDetail(it.kind, it.key, it.title);
+        };
+        body.querySelectorAll('[data-qplay-idx]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const it = q[parseInt(b.dataset.qplayIdx, 10)];
+            if (it) launchItem(it);
+          });
+        });
+        body.querySelectorAll('[data-qdel-k]').forEach((b) => {
+          b.addEventListener('click', () => {
+            removeWatchQueueItem(b.dataset.qdelK, b.dataset.qdelId);
+            openQueueSheet();
+          });
+        });
+        body.querySelector('#q-clear-all')?.addEventListener('click', () => {
+          saveJSON(KEYS.queue, []);
+          syncUserToCloud();
+          showToast('Antrean dikosongkan.');
+          closeBottomSheet();
+        });
+        body.querySelector('#q-play-first')?.addEventListener('click', () => {
+          if (q[0]) launchItem(q[0]);
+        });
+      },
+    });
+  }
+
+  // === FLOATING MINI-PLAYER (IN-APP PiP) ===
+  let miniPlayerState = null;
+
+  function closeMiniPlayer() {
+    const el = document.getElementById('7h-mini-player');
+    if (el) el.remove();
+    document.body.classList.remove('mini-player-active');
+    miniPlayerState = null;
+  }
+
+  function launchMiniPlayer(watchSnap, srv) {
+    if (!watchSnap || !srv || !srv.url) {
+      showToast('Stream belum siap untuk mode Mini-Player.');
+      return;
+    }
+    haptic(12);
+    closeMiniPlayer();
+    miniPlayerState = { watchSnap: { ...watchSnap }, srv: { ...srv } };
+    const box = document.createElement('div');
+    box.id = '7h-mini-player';
+    box.innerHTML = `
+      <div id="mini-drag-bar" class="mini-drag-bar px-3 py-1.5 bg-[#1B1728] border-b border-white/10 flex items-center justify-between gap-2">
+        <span class="text-[10px] font-mono-code text-purple-300 truncate">⠿ GESER MINI-PLAYER</span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" id="mini-expand-btn" title="Kembali ke layar penuh" class="px-2 py-0.5 rounded bg-[#6D28D9] hover:bg-[#7C3AED] text-[10px] font-semibold text-white">Buka</button>
+          <button type="button" id="mini-close-btn" aria-label="Tutup mini player" class="w-5 h-5 rounded bg-white/10 hover:bg-rose-500/30 text-[10px] text-white flex items-center justify-center">✕</button>
+        </div>
+      </div>
+      <div class="aspect-video w-full bg-black relative">
+        <iframe src="${esc(srv.url)}" title="${esc(watchSnap.seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="no-referrer"></iframe>
+      </div>
+      <div class="px-3 py-2 bg-[#13111C] flex items-center justify-between gap-2">
+        <div class="text-xs font-bold text-white truncate">${esc(watchSnap.seriesTitle)}</div>
+        <div class="text-[10px] font-mono-code text-purple-300 shrink-0">${esc(watchSnap.epLabel || 'Mini')}</div>
+      </div>
+    `;
+    document.body.appendChild(box);
+    document.body.classList.add('mini-player-active');
+
+    // Drag & Snap-to-Corner Physics
+    const handle = document.getElementById('mini-drag-bar');
+    let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+    const onStart = (cx, cy) => {
+      const rect = box.getBoundingClientRect();
+      dragging = true;
+      startX = cx; startY = cy;
+      origLeft = rect.left; origTop = rect.top;
+      box.style.right = 'auto';
+      box.style.bottom = 'auto';
+      box.style.left = `${origLeft}px`;
+      box.style.top = `${origTop}px`;
+      box.classList.add('is-dragging');
+    };
+    const onMove = (cx, cy) => {
+      if (!dragging) return;
+      const nx = Math.max(8, Math.min(window.innerWidth - box.offsetWidth - 8, origLeft + (cx - startX)));
+      const ny = Math.max(56, Math.min(window.innerHeight - box.offsetHeight - 16, origTop + (cy - startY)));
+      box.style.left = `${nx}px`;
+      box.style.top = `${ny}px`;
+    };
+    const onEnd = () => {
+      if (!dragging) return;
+      dragging = false;
+      box.classList.remove('is-dragging');
+      const rect = box.getBoundingClientRect();
+      const snapLeft = rect.left + rect.width / 2 < window.innerWidth / 2 ? 12 : window.innerWidth - rect.width - 12;
+      box.style.left = `${Math.max(8, snapLeft)}px`;
+    };
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      handle.setPointerCapture(e.pointerId);
+      onStart(e.clientX, e.clientY);
+    });
+    handle.addEventListener('pointermove', (e) => onMove(e.clientX, e.clientY));
+    handle.addEventListener('pointerup', onEnd);
+    handle.addEventListener('pointercancel', onEnd);
+
+    document.getElementById('mini-expand-btn').addEventListener('click', () => {
+      const snap = miniPlayerState?.watchSnap;
+      closeMiniPlayer();
+      if (snap) openWatch(snap);
+    });
+    document.getElementById('mini-close-btn').addEventListener('click', closeMiniPlayer);
+    showToast('Mini-Player aktif! Seret bar atas untuk pindah posisi.');
+    navigate('home');
+  }
+
+  function formatDuration(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  function formatRelativeTime(ts, fallback = '') {
+    if (!ts || !Number.isFinite(Number(ts))) return fallback || 'Baru saja';
+    const diff = Math.max(0, Math.floor((Date.now() - Number(ts)) / 1000));
+    if (diff < 45) return 'Baru saja';
+    const mins = Math.floor(diff / 60);
+    if (mins < 60) return `${mins} mnt lalu`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs} jam lalu`;
+    const days = Math.floor(hrs / 24);
+    if (days < 30) return `${days} hr lalu`;
+    const mos = Math.floor(days / 30);
+    if (mos < 12) return `${mos} bln lalu`;
+    return `${Math.floor(mos / 12)} thn lalu`;
+  }
+
+  function formatWatchDate(ts) {
+    if (!ts) return 'Baru saja';
+    const d = new Date(ts);
+    const now = new Date();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const sameDay = d.toDateString() === now.toDateString();
+    if (sameDay) return `Hari ini · ${hh}:${mm}`;
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mon = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][d.getMonth()];
+    return `${dd} ${mon} ${d.getFullYear()} · ${hh}:${mm}`;
+  }
+
+  function icons() { if (window.lucide) window.lucide.createIcons(); }
+  function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function escAttr(s) { return esc(s).replace(/'/g, '&#39;'); }
+
+  function cleanDonghuaTitle(raw) {
+    return String(raw || '')
+      .replace(/\s+Episode\s+\d+.*$/i, '')
+      .replace(/\s+Indonesia,\s*English\s*Sub.*$/i, '')
+      .replace(/\s+Subtitle.*$/i, '')
+      .replace(/\s+Sub\s*Indo.*$/i, '')
+      .trim();
+  }
+
+  function extractEpNum(rawTitle, epStr) {
+    const m1 = String(epStr || '').match(/\d+/);
+    if (m1) return parseInt(m1[0], 10);
+    const m2 = String(rawTitle || '').match(/Episode\s+(\d+)/i);
+    return m2 ? parseInt(m2[1], 10) : null;
+  }
+
+  function extractIndoSynopsis(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return 'Sinopsis belum tersedia.';
+    const idx = raw.search(/\bIndonesia\b/i);
+    return idx !== -1 && raw.length - idx > 40 ? raw.slice(idx + 9).replace(/^[:\s-]+/, '').trim() : raw;
+  }
+
+  function pickSubIndoServer(servers) {
+    if (!Array.isArray(servers) || !servers.length) return 0;
+    const idx = servers.findIndex((s) => /indo|hls/i.test(s.name || ''));
+    return idx >= 0 ? idx : 0;
+  }
+
+  let toastT = null;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    document.getElementById('toast-msg').textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastT);
+    toastT = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  function runVT(fn) {
+    if (!document.startViewTransition || reducedMotion) { fn(); return; }
+    if (activeVT && typeof activeVT.skipTransition === 'function') { try { activeVT.skipTransition(); } catch {} }
+    try {
+      activeVT = document.startViewTransition(() => { fn(); });
+      activeVT.finished.finally(() => { activeVT = null; });
+    } catch { activeVT = null; fn(); }
+  }
+
+  function animateReveal(selector = '.reveal-item') {
+    if (reducedMotion || !window.gsap || !window.ScrollTrigger) return;
+    gsap.registerPlugin(ScrollTrigger);
+    ScrollTrigger.getAll().forEach((t) => t.kill());
+    const els = document.querySelectorAll(selector);
+    if (!els.length) return;
+    ScrollTrigger.batch(els, {
+      start: 'top 94%',
+      once: true,
+      onEnter: (batch) => {
+        gsap.fromTo(batch, { y: 14 }, { y: 0, duration: 0.42, stagger: 0.03, ease: 'power2.out', clearProps: 'transform' });
+      },
+    });
+    ScrollTrigger.refresh();
+  }
+
+  function skeletons(n = 8) {
+    return Array.from({ length: n }).map(() => `
+      <div class="rounded-lg bg-[#14111D] border border-white/10 overflow-hidden">
+        <div class="aspect-[2/3] skeleton"></div>
+        <div class="p-3 space-y-2">
+          <div class="h-3.5 w-4/5 rounded skeleton"></div>
+          <div class="h-3 w-1/2 rounded skeleton"></div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderPosterCard({ kind, key, title, poster, badgeLeft = '', badgeRight = '', meta = '', rating = '' }) {
+    const src = getPosterSrc(poster, title);
+    const queued = isInWatchQueue(kind, key);
+    return `
+      <article role="link" tabindex="0" data-card-kind="${esc(kind)}" data-card-key="${esc(key)}" data-card-title="${esc(title)}" class="poster-card reveal-item relative">
+        <div class="aspect-[2/3] w-full bg-[#1B1728] relative overflow-hidden">
+          <img src="${esc(src)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" class="poster-img blur-up-img" onload="this.classList.add('is-loaded')" onerror="this.classList.add('is-loaded');window.rescuePoster(this,'${escAttr(title)}')" />
+          ${badgeLeft ? `<span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 border border-white/10 font-mono-code text-[10px] font-medium text-[#EEEEEE]">${esc(badgeLeft)}</span>` : ''}
+          ${badgeRight ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-[#6D28D9]/90 font-mono-code text-[9px] font-semibold text-white uppercase">${esc(badgeRight)}</span>` : ''}
+          <button type="button" aria-label="Tambah ke Antrean" title="Tambah ke Antrean" data-q-add-k="${esc(kind)}" data-q-add-id="${esc(key)}" data-q-add-t="${esc(title)}" data-q-add-p="${esc(poster || '')}" class="card-q-btn ${queued ? 'is-queued' : ''}">${queued ? '✓' : '+'}</button>
+        </div>
+        <div class="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-1.5">
+          <h3 class="text-xs sm:text-sm font-semibold text-[#EEEEEE] line-clamp-2 leading-snug">${esc(title)}</h3>
+          <div class="flex items-center justify-between gap-2 font-mono-code text-[10px] text-[#A6A0B8]">
+            <span class="truncate">${esc(meta)}</span>
+            ${rating ? `<span class="text-[#E5C07B] shrink-0">★ ${esc(rating)}</span>` : ''}
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function wireCards(container) {
+    container.querySelectorAll('img.blur-up-img').forEach((im) => {
+      if (im.complete) im.classList.add('is-loaded');
+    });
+    container.querySelectorAll('[data-q-add-k]').forEach((qbtn) => {
+      qbtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const added = toggleWatchQueue({
+          kind: qbtn.dataset.qAddK,
+          key: qbtn.dataset.qAddId,
+          title: qbtn.dataset.qAddT,
+          poster: qbtn.dataset.qAddP || '',
+        });
+        qbtn.classList.toggle('is-queued', added);
+        qbtn.textContent = added ? '✓' : '+';
+        const qCountBadge = document.getElementById('home-queue-count');
+        if (qCountBadge) qCountBadge.textContent = getWatchQueue().length ? `(${getWatchQueue().length})` : '';
+      });
+    });
+    container.querySelectorAll('[data-card-kind]').forEach((card) => {
+      const openCard = () => {
+        const img = card.querySelector('img');
+        if (img && !reducedMotion) {
+          document.querySelectorAll('.vt-shared-poster').forEach((el) => { el.style.viewTransitionName = ''; el.classList.remove('vt-shared-poster'); });
+          img.style.viewTransitionName = 'active-poster-hero';
+          img.classList.add('vt-shared-poster');
+        }
+        const kind = card.dataset.cardKind;
+        const key = card.dataset.cardKey;
+        const title = card.dataset.cardTitle;
+        if (kind === 'anime-query') openAnimeByQuery(key);
+        else openDetail(kind, key, title);
+      };
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.card-q-btn')) return;
+        openCard();
+      });
+      card.addEventListener('keydown', (e) => {
+        if (e.target.closest('.card-q-btn')) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openCard();
+        }
+      });
+    });
+  }
+
+  // ==================== 5. STATE & ROUTING ====================
+  const state = {
+    route: 'home',
+    donghuaPage: 1,
+    filmPage: 1,
+    filmTab: 'trending',
+    filmGenreId: 0,
+    seriesPage: 1,
+    seriesTab: 'trending',
+    animeSort: 'pop',
+    selectedGenre: 'Action',
+    searchQuery: '',
+    searchFilter: 'all',
+    heroSlides: [],
+    heroIdx: 0,
+    latestDonghua: [],
+    scheduleDay: 'monday',
+    roomId: '',
+    autoNext: loadJSON('7h_v3_autonext', true),
+    lightsOff: false,
+    screenLock: false,
+    detail: null,
+    watch: null,
+  };
+
+  function closeMobileSidebar() {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebar-backdrop').classList.remove('open');
+  }
+
+  function setActiveSidebar(route) {
+    document.querySelectorAll('#sidebar [data-route], #mobile-bottom-nav [data-route]').forEach((b) => {
+      if (b.dataset.route === route) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+  }
+
+  function buildHistorySnapshot(route, opts = {}) {
+    const snap = { route };
+    if (route === 'watch' && state.watch) {
+      snap.watch = {
+        kind: state.watch.kind,
+        seriesKey: state.watch.seriesKey,
+        seriesTitle: state.watch.seriesTitle,
+        poster: state.watch.poster || '',
+        epParam: state.watch.epParam || '',
+        resumeSec: state.watch.resumeSec || 0,
+        preferredServer: state.watch.preferredServer || '',
+      };
+    } else if (route === 'detail' && state.detail) {
+      snap.detail = { kind: state.detail.kind, key: state.detail.key, titleHint: state.detail.titleHint || '' };
+    } else if (route === 'search') {
+      snap.query = opts.query ?? state.searchQuery;
+    }
+    return snap;
+  }
+
+  function navigate(route, opts = {}) {
+    const fromPop = Boolean(opts && opts._fromPop);
+    closeMobileSidebar();
+    clearInterval(heroTimer);
+    stopWatchTimer();
+    stopSleepTimer();
+    stopAutoNextTimer();
+    stopDanmakuBoot();
+    stopRoomListener();
+    destroyHls();
+    closeBottomSheet();
+    if (route === 'watch') closeMiniPlayer();
+    document.body.classList.toggle('watch-mode', route === 'watch');
+    state.route = route;
+    setActiveSidebar(route);
+
+    if (!fromPop && window.history && typeof window.history.pushState === 'function') {
+      const snap = buildHistorySnapshot(route, opts);
+      try {
+        if (!window.history.state) {
+          window.history.replaceState({ route: 'home' }, '', '#home');
+        }
+        if (route !== 'home' || (window.history.state && window.history.state.route !== 'home')) {
+          window.history.pushState(snap, '', `#${route}`);
+        }
+      } catch {}
+    }
+
+    if (route === 'watch' && state.watch) {
+      saveJSON(KEYS.lastRoute, {
+        route: 'watch',
+        watch: {
+          kind: state.watch.kind,
+          seriesKey: state.watch.seriesKey,
+          seriesTitle: state.watch.seriesTitle,
+          poster: state.watch.poster || '',
+          epParam: state.watch.epParam || '',
+        },
+      });
+    } else if (route === 'detail' && state.detail) {
+      saveJSON(KEYS.lastRoute, {
+        route: 'detail',
+        detail: { kind: state.detail.kind, key: state.detail.key, titleHint: state.detail.titleHint || '' },
+      });
+    } else if (route === 'search') {
+      saveJSON(KEYS.lastRoute, { route: 'search', query: opts.query ?? state.searchQuery });
+    } else {
+      saveJSON(KEYS.lastRoute, { route });
+    }
+
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    runVT(() => {
+      if (route === 'home') renderHome();
+      else if (route === 'anime') renderAnimeCatalogPage();
+      else if (route === 'donghua') renderDonghuaCatalogPage();
+      else if (route === 'film') renderMovieCatalogPage();
+      else if (route === 'series') renderSeriesCatalogPage();
+      else if (route === 'ongoing') renderStatusPage('Ongoing');
+      else if (route === 'completed') renderStatusPage('Completed');
+      else if (route === 'genre') renderGenrePage();
+      else if (route === 'schedule') renderSchedulePage();
+      else if (route === 'party') renderWatchPartyPage(opts.roomId ?? state.roomId);
+      else if (route === 'leaderboard') renderLeaderboardPage();
+      else if (route === 'search') renderSearchPage(opts.query ?? state.searchQuery);
+      else if (route === 'favorites') renderFavoritesPage();
+      else if (route === 'history') renderHistoryPage();
+      else if (route === 'settings') renderSettingsPage();
+      else if (route === 'profile') renderProfilePage();
+      else if (route === 'detail') renderDetailPage();
+      else if (route === 'watch') renderWatchPage();
+    });
+  }
+
+  // ==================== 6. HOME PAGE ====================
+  function renderMobilePortraitCard({ kind, key, title, poster, year = '', genre = '', rating = '' }, widthCls = 'w-[138px] sm:w-auto') {
+    const src = getPosterSrc(poster, title);
+    const queued = isInWatchQueue(kind, key);
+    return `
+      <article role="link" tabindex="0" data-card-kind="${esc(kind)}" data-card-key="${esc(key)}" data-card-title="${esc(title)}" class="poster-card reveal-item relative shrink-0 ${widthCls}">
+        <div class="aspect-[3/4] w-full bg-[#1B1728] relative overflow-hidden">
+          <img src="${esc(src)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" class="poster-img blur-up-img" onload="this.classList.add('is-loaded')" onerror="this.classList.add('is-loaded');window.rescuePoster(this,'${escAttr(title)}')" />
+          <div class="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/85 to-transparent"></div>
+          <button type="button" aria-label="Tambah ke Antrean" title="Tambah ke Antrean" data-q-add-k="${esc(kind)}" data-q-add-id="${esc(key)}" data-q-add-t="${esc(title)}" data-q-add-p="${esc(poster || '')}" class="card-q-btn ${queued ? 'is-queued' : ''}">${queued ? '✓' : '+'}</button>
+          ${rating ? `<span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/75 border border-white/10 font-mono-code text-[10px] font-semibold text-white flex items-center gap-1"><span class="text-[#A78BFA]">★</span>${esc(rating)}</span>` : ''}
+        </div>
+        <div class="p-2.5 space-y-0.5">
+          <h3 class="text-xs sm:text-sm font-semibold text-white line-clamp-1">${esc(title)}</h3>
+          <div class="text-[10px] text-[#A6A0B8] truncate"><span class="text-[#8B5CF6]">•</span> ${esc(year)}${genre ? ` • ${esc(genre)}` : ''}</div>
+        </div>
+      </article>
+    `;
+  }
 
   function renderHome() {
     const root = document.getElementById('app-content');
@@ -732,13 +2193,8 @@
           </div>
           <div id="home-rec-grid" class="flex sm:grid sm:grid-cols-3 md:grid-cols-6 gap-3 overflow-x-auto no-scrollbar pb-1">
             ${recommended.map((it) => renderMobilePortraitCard({
-              kind: it.query ? (it.kind === 'anime' ? 'anime-query' : 'donghua') : (it.kind || 'donghua'),
-              key: it.query || it.key,
-              title: cleanDonghuaTitle(it.title),
-              poster: it.poster || '',
-              year: it.year || 'HD',
-              genre: Array.isArray(it.genres) ? it.genres[0] : (it.genre ? String(it.genre).split(',')[0].trim() : ''),
-              rating: it.rating && Number(it.rating) > 0 ? Number(it.rating).toFixed(1) : '',
+              kind: it.kind === 'anime' ? 'anime-query' : 'donghua',
+              key: it.query, title: it.title, poster: '', year: it.year, genre: it.genres[0], rating: it.rating,
             })).join('')}
           </div>
         </section>
@@ -842,24 +2298,13 @@
     function drawHomeAnime() {
       const box = document.getElementById('home-anime-grid');
       if (!box) return;
-      const sourceArr = animeList.length ? animeList : CATALOG_INDEX.slice(0, 8);
-      const sorted = [...sourceArr].sort((a, b) => (state.animeSort === 'rating' ? (Number(b.rating) || 0) - (Number(a.rating) || 0) : (Number(b.pop) || 0) - (Number(a.pop) || 0)));
-      box.innerHTML = sorted.slice(0, 8).map((it) => {
-        const gLabel = Array.isArray(it.genres) ? it.genres[0] : (it.genre ? String(it.genre).split(',')[0].trim() : 'Anime');
-        const cKind = it.query ? 'anime-query' : (it.kind || 'anime');
-        const cKey = it.query || it.key;
-        return renderMobilePortraitCard({
-          kind: cKind,
-          key: cKey,
-          title: cleanDonghuaTitle(it.title),
-          poster: it.poster || '',
-          year: it.year || 'HD',
-          genre: gLabel,
-          rating: it.rating && Number(it.rating) > 0 ? Number(it.rating).toFixed(1) : '',
-        }, 'w-[126px] sm:w-auto');
-      }).join('');
+      const sorted = [...animeList].sort((a, b) => (state.animeSort === 'rating' ? b.rating - a.rating : b.pop - a.pop));
+      box.innerHTML = sorted.slice(0, 8).map((it) => renderMobilePortraitCard({
+        kind: 'anime-query', key: it.query, title: it.title, poster: '', year: it.year, genre: it.genres[0], rating: it.rating,
+      }, 'w-[126px] sm:w-auto')).join('');
       wireCards(box);
     }
+
     document.getElementById('home-anime-sort')?.addEventListener('change', (e) => { state.animeSort = e.target.value; drawHomeAnime(); });
     drawHomeAnime();
     root.querySelectorAll('[data-mood-q]').forEach((b) => b.addEventListener('click', () => navigate('search', { query: b.dataset.moodQ })));
@@ -4449,17 +5894,6 @@
     });
   }
 
-  let lastHomeBackTs = 0;
-  function isStandaloneAppMode() {
-    try {
-      return Boolean(
-        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-        (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches) ||
-        window.navigator.standalone === true
-      );
-    } catch { return false; }
-  }
-
   window.addEventListener('popstate', (e) => {
     const sheetOpen = document.getElementById('7h-sheet-backdrop')?.classList.contains('open');
     const authOpen = document.getElementById('auth-modal')?.classList.contains('open');
@@ -4476,23 +5910,7 @@
 
     const snap = e.state;
     if (!snap || !snap.route || snap.route === 'home') {
-      if (state.route !== 'home') {
-        navigate('home', { _fromPop: true });
-        if (isStandaloneAppMode()) {
-          try { window.history.pushState({ route: 'home' }, '', '#home'); } catch {}
-        }
-        return;
-      }
-      if (isStandaloneAppMode()) {
-        const now = Date.now();
-        try { window.history.pushState({ route: 'home' }, '', '#home'); } catch {}
-        if (now - lastHomeBackTs < 1800) {
-          lastHomeBackTs = 0;
-        } else {
-          lastHomeBackTs = now;
-          showToast('Tekan Back sekali lagi untuk keluar dari aplikasi.');
-        }
-      }
+      if (state.route !== 'home') navigate('home', { _fromPop: true });
       return;
     }
     if (snap.route === 'watch' && snap.watch) {
@@ -4520,9 +5938,6 @@
     try {
       if (window.history && typeof window.history.replaceState === 'function') {
         window.history.replaceState({ route: 'home' }, '', '#home');
-        if (isStandaloneAppMode()) {
-          window.history.pushState({ route: 'home' }, '', '#home');
-        }
       }
     } catch {}
     applySavedTheme();
@@ -4532,7 +5947,6 @@
     renderTopProfile();
     icons();
     renderHome();
-    hydrateCatalogIndexFromSupabase().then(() => { if (state.route === 'home') renderHome(); }).catch(() => {});
   }
 
   window.__7H = Object.freeze({
