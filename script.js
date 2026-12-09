@@ -275,27 +275,26 @@
         animation: seekFlash 0.65s ease forwards;
       }
 
-      /* === 7HEAVENLY CUSTOM SUBTITLE OVERLAY ENGINE === */
+      /* === 7HEAVENLY IN-PLAYER CC OVERLAY & POPOVER === */
       #custom-sub-overlay {
         position: absolute; left: 3%; right: 3%; z-index: 22;
         pointer-events: none; display: flex; justify-content: center; text-align: center;
         transition: bottom 0.18s ease, top 0.18s ease;
       }
       #custom-sub-overlay.sub-pos-low { bottom: 9%; top: auto; }
-      #custom-sub-overlay.sub-pos-mid { bottom: 18%; top: auto; }
-      #custom-sub-overlay.sub-pos-top { top: 10%; bottom: auto; }
+      #custom-sub-overlay.sub-pos-mid { bottom: 17%; top: auto; }
+      #custom-sub-overlay.sub-pos-top { top: 12%; bottom: auto; }
       .custom-sub-cue {
         display: inline-block; max-width: 92%;
-        padding: 4px 12px; border-radius: 8px;
-        background: rgba(5, 4, 10, 0.76);
+        padding: 3px 10px; border-radius: 7px;
+        background: rgba(5, 4, 10, 0.74);
         font-weight: 700; line-height: 1.38;
         text-shadow: 0 2px 5px rgba(0,0,0,0.98), 0 0 2px #000;
         white-space: pre-line; word-break: break-word;
-        backdrop-filter: blur(2px);
       }
-      .custom-sub-cue.sub-sz-sm { font-size: clamp(11px, 2.3vw, 15px); }
-      .custom-sub-cue.sub-sz-md { font-size: clamp(13px, 3vw, 19px); }
-      .custom-sub-cue.sub-sz-lg { font-size: clamp(16px, 3.8vw, 25px); }
+      .custom-sub-cue.sub-sz-sm { font-size: clamp(11px, 2.3vw, 14px); }
+      .custom-sub-cue.sub-sz-md { font-size: clamp(13px, 3vw, 18px); }
+      .custom-sub-cue.sub-sz-lg { font-size: clamp(16px, 3.8vw, 24px); }
       .custom-sub-cue.sub-col-white { color: #FFFFFF; }
       .custom-sub-cue.sub-col-yellow { color: #FDE047; }
       #watch-player-wrap:fullscreen .custom-sub-cue.sub-sz-sm,
@@ -304,19 +303,229 @@
       #watch-player-wrap:-webkit-full-screen .custom-sub-cue.sub-sz-md { font-size: clamp(19px, 2.8vw, 30px); }
       #watch-player-wrap:fullscreen .custom-sub-cue.sub-sz-lg,
       #watch-player-wrap:-webkit-full-screen .custom-sub-cue.sub-sz-lg { font-size: clamp(24px, 3.6vw, 38px); }
-      #fs-sub-mini {
-        display: none; position: absolute; top: 12px; right: 12px; z-index: 28;
-        gap: 6px; align-items: center; padding: 5px 8px; border-radius: 999px;
-        background: rgba(11, 10, 15, 0.72); border: 1px solid rgba(167, 139, 250, 0.4);
-        opacity: 0.25; transition: opacity 0.2s ease;
+
+      /* Floating CC Pill directly on video screen */
+      #player-cc-btn {
+        position: absolute; top: 10px; right: 10px; z-index: 26;
+        display: inline-flex; align-items: center; gap: 5px;
+        height: 28px; padding: 0 10px; border-radius: 999px;
+        background: rgba(11, 10, 15, 0.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        color: #EEEEEE; font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;
+        cursor: pointer; opacity: 0.68; transition: opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
       }
-      #fs-sub-mini:hover, #fs-sub-mini:active, #fs-sub-mini:focus-within { opacity: 1; }
-      #watch-player-wrap:fullscreen #fs-sub-mini,
-      #watch-player-wrap:-webkit-full-screen #fs-sub-mini { display: flex; }
-      #fs-sub-mini button {
-        min-height: 28px; padding: 2px 8px; border-radius: 999px;
-        background: rgba(255,255,255,0.1); color: #fff; font-size: 11px; font-weight: 700;
-        border: 1px solid rgba(255,255,255,0.15); cursor: pointer;
+      #player-cc-btn:hover, #player-cc-btn:active, #player-cc-btn.is-open { opacity: 1; background: rgba(19, 17, 28, 0.92); border-color: rgba(167, 139, 250, 0.7); }
+      #player-cc-btn.is-active .cc-dot { background: #34D399; box-shadow: 0 0 6px #34D399; }
+      #player-cc-btn .cc-dot { width: 6px; height: 6px; border-radius: 999px; background: #726C85; flex-shrink: 0; }
+
+      /* Compact Glass CC Popover right inside video screen */
+      #player-cc-pop {
+        position: absolute; top: 44px; right: 10px; z-index: 28;
+        width: min(248px, calc(100% - 20px));
+        max-height: calc(100% - 56px);
+        display: flex; flex-direction: column;
+        background: rgba(15, 13, 24, 0.94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(167, 139, 250, 0.38); border-radius: 12px;
+        box-shadow: 0 14px 36px rgba(0,0,0,0.8);
+        overflow: hidden;
+      }
+      #player-cc-pop.hidden { display: none; }
+      #player-cc-list { overflow-y: auto; max-height: 150px; padding: 4px; }
+      .cc-opt-btn {
+        width: 100%; text-align: left; padding: 6px 9px; border-radius: 8px;
+        font-size: 11px; font-weight: 500; color: #D6D1E5;
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        background: transparent; border: none; cursor: pointer;
+      }
+      .cc-opt-btn:hover { background: rgba(255,255,255,0.08); color: #FFFFFF; }
+      .cc-opt-btn.is-picked { background: rgba(124, 58, 237, 0.34); color: #FFFFFF; font-weight: 700; }
+      .cc-mini-btn {
+        min-height: 24px; padding: 0 7px; border-radius: 6px;
+        background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12);
+        color: #EEEEEE; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600;
+        cursor: pointer;
+      }
+      .cc-mini-btn:hover { background: rgba(124, 58, 237, 0.45); border-color: rgba(196,181,253,0.45); }
+      .cc-mini-btn.is-on { background: rgba(16, 185, 129, 0.25); border-color: rgba(52, 211, 153, 0.55); color: #A7F3D0; }
+      .cc-cue-snap {
+        width: 100%; text-align: left; padding: 5px 7px; border-radius: 6px;
+        background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
+        color: #E2DCF2; font-size: 10px; line-height: 1.3; cursor: pointer;
+        display: flex; align-items: baseline; gap: 6px;
+      }
+      .cc-cue-snap:hover { background: rgba(124, 58, 237, 0.35); border-color: rgba(196,181,253,0.45); color: #fff; }
+      .cc-cue-snap.is-now { border-color: rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.16); }
+
+      /* === 7HEAVENLY STEPPED TROPHY PODIUM (TODAY · MINGGUAN · BULANAN) === */
+      #home-top-exp-card.top-exp-panel, .top-exp-panel {
+        padding: clamp(0.95rem, 3vw, 1.35rem) !important;
+        background: radial-gradient(ellipse 70% 55% at 50% 0%, rgba(124, 58, 237, 0.16), transparent 72%), linear-gradient(160deg, #1b152a, #110d1b 65%) !important;
+        border: 1px solid rgba(189, 160, 237, 0.22) !important;
+        position: relative;
+        overflow: hidden;
+      }
+      .top-exp-head {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 0.65rem; flex-wrap: wrap; margin-bottom: 0.85rem;
+      }
+      .top-exp-tabs {
+        display: inline-flex; align-items: center; gap: 3px;
+        padding: 3px; border-radius: 999px;
+        background: rgba(9, 8, 13, 0.78);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+      }
+      .top-exp-tab {
+        min-height: 28px; padding: 0 11px; border-radius: 999px;
+        font-size: 11px; font-weight: 600; color: #A6A0B8;
+        background: transparent; border: none; cursor: pointer;
+        transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .top-exp-tab:hover { color: #FFFFFF; }
+      .top-exp-tab[aria-selected="true"] {
+        background: linear-gradient(135deg, #7C3AED, #6D28D9);
+        color: #FFFFFF;
+        box-shadow: 0 4px 14px -2px rgba(124, 58, 237, 0.7);
+      }
+      .podium-stage {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-areas: 'second first third';
+        gap: clamp(0.45rem, 2.2vw, 0.9rem);
+        align-items: end;
+        padding-top: 0.85rem;
+      }
+      .podium-col {
+        display: flex; flex-direction: column; align-items: center;
+        min-width: 0; position: relative;
+      }
+      .podium-col[data-rank="1"] { grid-area: first; z-index: 2; }
+      .podium-col[data-rank="2"] { grid-area: second; }
+      .podium-col[data-rank="3"] { grid-area: third; }
+
+      .podium-actor {
+        display: flex; flex-direction: column; align-items: center;
+        text-align: center; gap: 0.3rem; width: 100%;
+        margin-bottom: 0.55rem; position: relative;
+      }
+      .podium-crown {
+        font-size: 18px; line-height: 1; margin-bottom: -2px;
+        filter: drop-shadow(0 2px 8px rgba(251, 191, 36, 0.75));
+        animation: podiumFloat 2.8s ease-in-out infinite;
+      }
+      @keyframes podiumFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
+      .podium-av-ring {
+        position: relative; padding: 2.5px; border-radius: 9999px;
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      .podium-col[data-rank="1"] .podium-av-ring {
+        background: linear-gradient(135deg, #FEF08A, #F59E0B, #D97706);
+        box-shadow: 0 0 22px rgba(245, 158, 11, 0.45);
+      }
+      .podium-col[data-rank="2"] .podium-av-ring {
+        background: linear-gradient(135deg, #F1F5F9, #94A3B8, #64748B);
+        box-shadow: 0 0 14px rgba(148, 163, 184, 0.3);
+      }
+      .podium-col[data-rank="3"] .podium-av-ring {
+        background: linear-gradient(135deg, #FDBA74, #C2410C, #9A3412);
+        box-shadow: 0 0 14px rgba(234, 88, 12, 0.28);
+      }
+      .podium-av-core {
+        border-radius: 9999px; overflow: hidden;
+        background: #231838; color: #FFFFFF; font-weight: 800;
+        display: grid; place-items: center;
+        border: 2px solid #130F1E;
+      }
+      .podium-col[data-rank="1"] .podium-av-core { width: clamp(46px, 12vw, 62px); height: clamp(46px, 12vw, 62px); font-size: 0.95rem; }
+      .podium-col[data-rank="2"] .podium-av-core { width: clamp(40px, 10vw, 52px); height: clamp(40px, 10vw, 52px); font-size: 0.85rem; }
+      .podium-col[data-rank="3"] .podium-av-core { width: clamp(38px, 9.5vw, 48px); height: clamp(38px, 9.5vw, 48px); font-size: 0.8rem; }
+      .podium-av-core img { width: 100%; height: 100%; object-fit: cover; }
+
+      .podium-rank-dot {
+        position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%);
+        min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
+        font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 800;
+        display: inline-flex; align-items: center; justify-content: center;
+        border: 1.5px solid #130F1E;
+      }
+      .podium-col[data-rank="1"] .podium-rank-dot { background: #F59E0B; color: #1A1002; }
+      .podium-col[data-rank="2"] .podium-rank-dot { background: #CBD5E1; color: #0F172A; }
+      .podium-col[data-rank="3"] .podium-rank-dot { background: #EA580C; color: #FFF7ED; }
+
+      .podium-name {
+        font-size: clamp(11px, 2.7vw, 13px); font-weight: 700; color: #FFFFFF;
+        max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        margin-top: 2px;
+      }
+      .podium-name.is-empty { color: #726C85; font-weight: 500; }
+
+      .podium-xp-pill {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: clamp(9.5px, 2.3vw, 11px); font-weight: 700;
+        padding: 1px 7px; border-radius: 999px;
+        background: rgba(255,255,255,0.06);
+        border: 1px solid rgba(255,255,255,0.1);
+        color: #D7C3FF;
+      }
+      .podium-col[data-rank="1"] .podium-xp-pill {
+        background: rgba(245, 158, 11, 0.16);
+        border-color: rgba(251, 191, 36, 0.45);
+        color: #FDE68A;
+      }
+
+      /* Stepped 3D-feel Pedestals */
+      .podium-pedestal {
+        width: 100%;
+        border-radius: 14px 14px 6px 6px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        position: relative; overflow: hidden;
+        animation: podiumRise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      @keyframes podiumRise {
+        from { opacity: 0.4; transform: translateY(10px) scaleY(0.92); transform-origin: bottom; }
+        to { opacity: 1; transform: translateY(0) scaleY(1); transform-origin: bottom; }
+      }
+      .podium-col[data-rank="1"] .podium-pedestal {
+        min-height: clamp(82px, 16vw, 108px);
+        background: linear-gradient(180deg, rgba(245, 158, 11, 0.34) 0%, rgba(124, 58, 237, 0.24) 55%, rgba(22, 18, 33, 0.92) 100%);
+        border: 1px solid rgba(251, 191, 36, 0.38);
+        border-top: 2.5px solid #FDE68A;
+        box-shadow: 0 -8px 26px -6px rgba(245, 158, 11, 0.3), inset 0 1px 0 rgba(255,255,255,0.25);
+      }
+      .podium-col[data-rank="2"] .podium-pedestal {
+        min-height: clamp(62px, 12vw, 82px);
+        background: linear-gradient(180deg, rgba(148, 163, 184, 0.26) 0%, rgba(88, 66, 130, 0.2) 60%, rgba(22, 18, 33, 0.9) 100%);
+        border: 1px solid rgba(203, 213, 225, 0.28);
+        border-top: 2px solid #E2E8F0;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+      }
+      .podium-col[data-rank="3"] .podium-pedestal {
+        min-height: clamp(46px, 9.5vw, 64px);
+        background: linear-gradient(180deg, rgba(234, 88, 12, 0.26) 0%, rgba(76, 46, 86, 0.22) 60%, rgba(22, 18, 33, 0.9) 100%);
+        border: 1px solid rgba(251, 146, 60, 0.28);
+        border-top: 2px solid #FDBA74;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.16);
+      }
+      .podium-num {
+        font-family: 'Space Grotesk', Inter, sans-serif;
+        font-weight: 900; line-height: 1; letter-spacing: -0.04em;
+      }
+      .podium-col[data-rank="1"] .podium-num { font-size: clamp(28px, 6.5vw, 40px); color: rgba(254, 240, 138, 0.92); text-shadow: 0 4px 16px rgba(245, 158, 11, 0.45); }
+      .podium-col[data-rank="2"] .podium-num { font-size: clamp(22px, 5vw, 32px); color: rgba(226, 232, 240, 0.85); }
+      .podium-col[data-rank="3"] .podium-num { font-size: clamp(19px, 4.4vw, 26px); color: rgba(253, 186, 116, 0.85); }
+      .podium-sub-tag {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 9px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+        opacity: 0.72; margin-top: 2px;
+      }
+      .top-exp-foot {
+        margin-top: 0.85rem; padding-top: 0.65rem;
+        border-top: 1px solid rgba(255,255,255,0.08);
+        display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;
+        font-size: 11px; color: #A6A0B8;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .podium-crown, .podium-pedestal { animation: none !important; }
       }
     `;
     document.head.appendChild(st);
@@ -535,9 +744,10 @@
     };
   }
 
-  // ==================== 1B. CUSTOM SUBTITLE ENGINE (FETCH + CORS FALLBACK + SRT/VTT PARSER) ====================
+  // ==================== 1B. AUTO SUBTITLE ENGINE (MULTI-SOURCE SUB INDO + AUTO-TRANSLATE ID + SRT/VTT) ====================
   const subTracksCache = new Map();
   const subCuesCache = new Map();
+  const imdbLookupCache = new Map();
 
   function parseTimecodeToSec(tc) {
     const clean = String(tc || '').trim().replace(',', '.');
@@ -555,7 +765,7 @@
     for (const block of blocks) {
       const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
       if (!lines.length) continue;
-      let tcIdx = lines.findIndex((l) => l.includes('-->'));
+      const tcIdx = lines.findIndex((l) => l.includes('-->'));
       if (tcIdx === -1) continue;
       const tcLine = lines[tcIdx];
       const m = tcLine.match(/(\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3}\s*-->\s*(\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3}/);
@@ -576,46 +786,151 @@
     return cues;
   }
 
+  async function resolveImdbIdByTitle(title, kind = 'movie') {
+    const cleanTitle = String(title || '').replace(/\s*\(\d{4}\)\s*$/, '').trim();
+    if (!cleanTitle) return '';
+    const k = `${kind}:${cleanTitle.toLowerCase()}`;
+    if (imdbLookupCache.has(k)) return imdbLookupCache.get(k);
+
+    const mediaType = kind === 'movie' ? 'movie' : 'series';
+    const url = `https://v3-cinemeta.strem.io/catalog/${mediaType}/top/search=${encodeURIComponent(cleanTitle)}.json`;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) { imdbLookupCache.set(k, ''); return ''; }
+      const json = await res.json();
+      const metas = Array.isArray(json?.metas) ? json.metas : [];
+      const exact = metas.find((m) => String(m.name || '').toLowerCase() === cleanTitle.toLowerCase()) || metas[0];
+      const imdb = String(exact?.imdb_id || exact?.id || '').match(/tt\d+/i)?.[0] || '';
+      imdbLookupCache.set(k, imdb);
+      return imdb;
+    } catch {
+      imdbLookupCache.set(k, '');
+      return '';
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
   async function fetchSubtitleTracks(imdbId, kind = 'movie', season = 1, episode = 1) {
     const cleanImdb = String(imdbId || '').match(/tt\d+/i)?.[0] || '';
     if (!cleanImdb) return [];
     const cacheKey = `${kind}:${cleanImdb}:${season}:${episode}`;
     if (subTracksCache.has(cacheKey)) return subTracksCache.get(cacheKey);
 
-    const path = kind === 'tv'
-      ? `https://opensubtitles-v3.strem.io/subtitles/series/${cleanImdb}:${season}:${episode}.json`
-      : `https://opensubtitles-v3.strem.io/subtitles/movie/${cleanImdb}.json`;
+    const stremPath = kind === 'tv'
+      ? `subtitles/series/${cleanImdb}:${season}:${episode}.json`
+      : `subtitles/movie/${cleanImdb}.json`;
 
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 7000);
-    try {
-      const res = await fetch(path, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
-      if (!res.ok) { subTracksCache.set(cacheKey, []); return []; }
-      const json = await res.json();
-      const subs = Array.isArray(json?.subtitles) ? json.subtitles : [];
-      const indList = [];
-      const mayList = [];
-      const engList = [];
-      subs.forEach((s) => {
-        if (!s || !s.url || !/^https?:\/\//i.test(s.url)) return;
-        const lang = String(s.lang || '').toLowerCase();
-        if (lang === 'ind' || lang === 'id' || lang.includes('indones')) indList.push(s);
-        else if (lang === 'may' || lang === 'msa' || lang.includes('malay')) mayList.push(s);
-        else if (lang === 'eng' || lang === 'en') engList.push(s);
+    const endpoints = [
+      `https://opensubtitles-v3.strem.io/${stremPath}`,
+      `https://opensubtitlesv3-pro.dexter21767.com/${stremPath}`,
+      `https://sub.wyzie.ru/search?id=${cleanImdb}${kind === 'tv' ? `&season=${season}&episode=${episode}` : ''}`,
+    ];
+
+    const results = await Promise.allSettled(endpoints.map(async (ep) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 6500);
+      try {
+        const res = await fetch(ep, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+        if (!res.ok) return [];
+        const json = await res.json();
+        if (Array.isArray(json)) return json;
+        if (Array.isArray(json?.subtitles)) return json.subtitles;
+        return [];
+      } catch {
+        return [];
+      } finally {
+        clearTimeout(timer);
+      }
+    }));
+
+    const seen = new Set();
+    const indList = [];
+    const mayList = [];
+    const engList = [];
+
+    const scoreSub = (s) => {
+      const meta = `${s.release || ''} ${s.filename || ''} ${s.id || ''} ${s.url || ''}`.toLowerCase();
+      let sc = 0;
+      if (/web[-.]?dl|webrip|nf|amzn|dsnp|hmax|bluray|blu-ray|bdrip|1080p|720p/.test(meta)) sc += 30;
+      if (/cam|hdts|telesync|ts\.|dvdscr/.test(meta)) sc -= 40;
+      if (s.isHearingImpaired === false) sc += 5;
+      if (/\.vtt(\?|$)/i.test(s.url || '')) sc += 4;
+      return sc;
+    };
+
+    results.forEach((r) => {
+      if (r.status !== 'fulfilled' || !Array.isArray(r.value)) return;
+      r.value.forEach((s) => {
+        const u = String(s?.url || '').trim();
+        if (!u || !/^https?:\/\//i.test(u) || seen.has(u)) return;
+        seen.add(u);
+        const lang = String(s.lang || s.language || s.display || '').toLowerCase().trim();
+        const item = { url: u, score: scoreSub(s) };
+        if (lang === 'ind' || lang === 'id' || lang.includes('indones')) indList.push(item);
+        else if (lang === 'may' || lang === 'msa' || lang === 'ms' || lang.includes('malay')) mayList.push(item);
+        else if (lang === 'eng' || lang === 'en' || lang.includes('english')) engList.push(item);
       });
+    });
 
-      const out = [];
-      indList.slice(0, 8).forEach((s, i) => out.push({ label: `🇮🇩 Sub Indo #${i + 1}`, lang: 'ind', url: s.url }));
-      mayList.slice(0, 2).forEach((s, i) => out.push({ label: `🇲🇾 Melayu #${i + 1}`, lang: 'may', url: s.url }));
-      engList.slice(0, 2).forEach((s, i) => out.push({ label: `🇬🇧 English #${i + 1}`, lang: 'eng', url: s.url }));
-      subTracksCache.set(cacheKey, out);
-      return out;
-    } catch {
-      subTracksCache.set(cacheKey, []);
-      return [];
-    } finally {
-      clearTimeout(timer);
+    indList.sort((a, b) => b.score - a.score);
+    mayList.sort((a, b) => b.score - a.score);
+    engList.sort((a, b) => b.score - a.score);
+
+    const out = [];
+    indList.slice(0, 5).forEach((s, i) => out.push({
+      id: `ind_${i}`,
+      label: indList.length > 1 ? `🇮🇩 Indonesia #${i + 1}` : '🇮🇩 Bahasa Indonesia',
+      short: 'ID',
+      lang: 'ind',
+      url: s.url,
+      autoTranslate: false,
+    }));
+
+    // Jika Sub Indo asli tidak ditemukan tapi ada English/Melayu -> otomatis sediakan Sub Indo Auto-Terjemah!
+    if (!indList.length && (engList.length || mayList.length)) {
+      const srcTrack = engList[0] || mayList[0];
+      out.push({
+        id: 'ind_auto',
+        label: '🇮🇩 Indonesia (Auto)',
+        short: 'ID',
+        lang: 'ind',
+        url: srcTrack.url,
+        autoTranslate: true,
+      });
+    } else if (engList.length) {
+      // Tetap sediakan opsi cadangan auto-terjemah bila Sub Indo asli kurang cocok timingnya
+      out.push({
+        id: 'ind_auto_backup',
+        label: '🇮🇩 Indonesia (Auto-Terjemah)',
+        short: 'ID',
+        lang: 'ind',
+        url: engList[0].url,
+        autoTranslate: true,
+      });
     }
+
+    mayList.slice(0, 1).forEach((s) => out.push({
+      id: 'may_0',
+      label: '🇲🇾 Melayu',
+      short: 'MY',
+      lang: 'may',
+      url: s.url,
+      autoTranslate: false,
+    }));
+    engList.slice(0, 2).forEach((s, i) => out.push({
+      id: `eng_${i}`,
+      label: i === 0 ? '🇬🇧 English' : `🇬🇧 English #${i + 1}`,
+      short: 'EN',
+      lang: 'eng',
+      url: s.url,
+      autoTranslate: false,
+    }));
+
+    subTracksCache.set(cacheKey, out);
+    return out;
   }
 
   async function downloadAndParseSubtitle(url) {
@@ -627,6 +942,7 @@
       cleanUrl,
       `https://corsproxy.io/?url=${encodeURIComponent(cleanUrl)}`,
       `https://api.allorigins.win/raw?url=${encodeURIComponent(cleanUrl)}`,
+      `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(cleanUrl)}`,
     ];
 
     for (const target of attempts) {
@@ -646,6 +962,36 @@
       }
     }
     return [];
+  }
+
+  async function translateCueBatchToIndo(cueSlice) {
+    if (!Array.isArray(cueSlice) || !cueSlice.length) return;
+    const SEP = '\n[[[7H]]]\n';
+    const joined = cueSlice.map((c) => c.origText || c.text).join(SEP);
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=id&dt=t&q=${encodeURIComponent(joined)}`;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 7000);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) return;
+      const json = await res.json();
+      const fullTranslated = Array.isArray(json?.[0])
+        ? json[0].map((part) => (Array.isArray(part) ? part[0] : '')).join('')
+        : '';
+      if (!fullTranslated) return;
+      const parts = fullTranslated.split(/\s*\[\[\[\s*7H\s*\]\]\]\s*/i);
+      if (parts.length === cueSlice.length) {
+        cueSlice.forEach((c, idx) => {
+          const tr = String(parts[idx] || '').trim();
+          if (tr) {
+            c.text = tr;
+            c._translated = true;
+          }
+        });
+      }
+    } catch {} finally {
+      clearTimeout(t);
+    }
   }
 
   function buildCatalogServers(itemOrRow, opts = {}) {
@@ -693,32 +1039,34 @@
     const multiSubQs = encSub ? `&sub_url=${encSub}&sub_label=Indonesia` : '';
     const vidsrcSubQs = encSub ? `?ds_lang=id&sub_url=${encSub}` : '?ds_lang=id';
 
-    // 2. Server Film & Series aktif — VidSrc.pk HD di urutan #1 sesuai hasil tes device
+    // 2. Server Film & Series aktif — Prioritas Auto-Sync Subtitle (PLAYER_EVENT) + VidSrc.pk HD
     if (kind === 'tv') {
       if (imdbId) {
-        addSrv('Server 1 · VidSrc.pk HD', `https://embed.vidsrc.pk/tv/${imdbId}/${season}/${episode}`);
-        addSrv('Server 2 · VidSrc.party (Auto-Sync)', `https://www.vidsrc.party/embed/tv/${imdbId}/${season}/${episode}`);
-        addSrv('Server 3 · VidSrc.mov HD', `https://vidsrc.mov/embed/tv/${imdbId}/${season}/${episode}`);
-        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${imdbId}/${season}/${episode}`);
-        addSrv('Server 5 · SuperEmbed VIP', `https://multiembed.mov/directstream.php?video_id=${imdbId}&s=${season}&e=${episode}${multiSubQs}`);
-        addSrv('Server 6 · VidSrc.to', `https://vidsrc.to/embed/tv/${imdbId}/${season}/${episode}${vidsrcSubQs}`);
+        addSrv('Server 1 · VidFast ⚡ Auto-Sync', `https://vidfast.pro/tv/${imdbId}/${season}/${episode}?autoPlay=false`);
+        addSrv('Server 2 · VidSrc.party ⚡ Auto-Sync', `https://www.vidsrc.party/embed/tv/${imdbId}/${season}/${episode}`);
+        addSrv('Server 3 · VidSrc.pk HD', `https://embed.vidsrc.pk/tv/${imdbId}/${season}/${episode}`);
+        addSrv('Server 4 · VidSrc.mov HD', `https://vidsrc.mov/embed/tv/${imdbId}/${season}/${episode}`);
+        addSrv('Server 5 · AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${imdbId}/${season}/${episode}`);
+        addSrv('Server 6 · SuperEmbed VIP', `https://multiembed.mov/directstream.php?video_id=${imdbId}&s=${season}&e=${episode}${multiSubQs}`);
       } else if (/^\d+$/.test(extId)) {
-        addSrv('Server 1 · VidSrc.pk HD', `https://embed.vidsrc.pk/tv/${extId}/${season}/${episode}`);
-        addSrv('Server 2 · VidSrc.party (Auto-Sync)', `https://www.vidsrc.party/embed/tv/${extId}/${season}/${episode}`);
-        addSrv('Server 3 · AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${extId}/${season}/${episode}`);
+        addSrv('Server 1 · VidFast ⚡ Auto-Sync', `https://vidfast.pro/tv/${extId}/${season}/${episode}?autoPlay=false`);
+        addSrv('Server 2 · VidSrc.party ⚡ Auto-Sync', `https://www.vidsrc.party/embed/tv/${extId}/${season}/${episode}`);
+        addSrv('Server 3 · VidSrc.pk HD', `https://embed.vidsrc.pk/tv/${extId}/${season}/${episode}`);
+        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/tv/${extId}/${season}/${episode}`);
       }
     } else {
       if (imdbId) {
-        addSrv('Server 1 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${imdbId}`);
-        addSrv('Server 2 · VidSrc.party (Auto-Sync)', `https://www.vidsrc.party/embed/movie/${imdbId}`);
-        addSrv('Server 3 · VidSrc.mov HD', `https://vidsrc.mov/embed/movie/${imdbId}`);
-        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${imdbId}`);
-        addSrv('Server 5 · SuperEmbed VIP', `https://multiembed.mov/directstream.php?video_id=${imdbId}${multiSubQs}`);
-        addSrv('Server 6 · VidSrc.to', `https://vidsrc.to/embed/movie/${imdbId}${vidsrcSubQs}`);
+        addSrv('Server 1 · VidFast ⚡ Auto-Sync', `https://vidfast.pro/movie/${imdbId}?autoPlay=false`);
+        addSrv('Server 2 · VidSrc.party ⚡ Auto-Sync', `https://www.vidsrc.party/embed/movie/${imdbId}`);
+        addSrv('Server 3 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${imdbId}`);
+        addSrv('Server 4 · VidSrc.mov HD', `https://vidsrc.mov/embed/movie/${imdbId}`);
+        addSrv('Server 5 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${imdbId}`);
+        addSrv('Server 6 · SuperEmbed VIP', `https://multiembed.mov/directstream.php?video_id=${imdbId}${multiSubQs}`);
       } else if (/^\d+$/.test(extId)) {
-        addSrv('Server 1 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${extId}`);
-        addSrv('Server 2 · VidSrc.party (Auto-Sync)', `https://www.vidsrc.party/embed/movie/${extId}`);
-        addSrv('Server 3 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${extId}`);
+        addSrv('Server 1 · VidFast ⚡ Auto-Sync', `https://vidfast.pro/movie/${extId}?autoPlay=false`);
+        addSrv('Server 2 · VidSrc.party ⚡ Auto-Sync', `https://www.vidsrc.party/embed/movie/${extId}`);
+        addSrv('Server 3 · VidSrc.pk HD', `https://embed.vidsrc.pk/movies/${extId}`);
+        addSrv('Server 4 · AutoEmbed HD', `https://player.autoembed.cc/embed/movie/${extId}`);
       }
       if (malId) {
         addSrv('VidSrc Anime Backup', `https://www.vidsrc.party/embed/tv/${malId}/1/${episode}`);
@@ -1920,12 +2268,22 @@
   let danmakuLoopTimer = null;
   let subTickTimer = null;
   let subMsgHandler = null;
+  let subBlurHandler = null;
+  let subDocClickHandler = null;
 
   function stopSubEngine() {
     if (subTickTimer) { clearInterval(subTickTimer); subTickTimer = null; }
     if (typeof subMsgHandler === 'function') {
       window.removeEventListener('message', subMsgHandler);
       subMsgHandler = null;
+    }
+    if (typeof subBlurHandler === 'function') {
+      window.removeEventListener('blur', subBlurHandler);
+      subBlurHandler = null;
+    }
+    if (typeof subDocClickHandler === 'function') {
+      document.removeEventListener('click', subDocClickHandler);
+      subDocClickHandler = null;
     }
   }
 
@@ -2420,6 +2778,7 @@
   // ==================== 5. STATE & ROUTING ====================
   const state = {
     route: 'home',
+    expPeriod: 'today',
     donghuaPage: 1,
     filmPage: 1,
     filmTab: 'trending',
@@ -2919,44 +3278,128 @@
 
   const WEEK_MS = 7 * 86400000;
   const EPISODE_XP = 25;
+  const EXP_PERIODS = [
+    { id: 'today', label: 'Today', title: 'Top EXP Hari Ini', kicker: 'Peringkat Harian', resetNote: 'Reset 00:00 WIB', emptyLabel: 'hari ini' },
+    { id: 'week', label: 'Mingguan', title: 'Top EXP Minggu Ini', kicker: 'Peringkat Mingguan', resetNote: 'Reset Senin 00:00 WIB', emptyLabel: 'minggu ini' },
+    { id: 'month', label: 'Bulanan', title: 'Top EXP Bulan Ini', kicker: 'Peringkat Bulanan', resetNote: 'Reset Tgl 1 · 00:00 WIB', emptyLabel: 'bulan ini' },
+  ];
+
+  function wibDate(at = Date.now()) {
+    return new Date(at + 7 * 3600000);
+  }
+  function xpDay(at = Date.now()) {
+    return wibDate(at).toISOString().slice(0, 10);
+  }
   function xpWeek(at = Date.now()) {
-    const date = new Date(at + 7 * 3600000);
+    const date = wibDate(at);
     date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
     return date.toISOString().slice(0, 10);
+  }
+  function xpMonth(at = Date.now()) {
+    return wibDate(at).toISOString().slice(0, 7);
   }
   function weeklyScores(week) {
     return fbDb.collection('xpWeeks').doc(week).collection('scores');
   }
+  function periodScores(period = 'today', at = Date.now()) {
+    if (period === 'today') return fbDb.collection('xpDays').doc(xpDay(at)).collection('scores');
+    if (period === 'month') return fbDb.collection('xpMonths').doc(xpMonth(at)).collection('scores');
+    return weeklyScores(xpWeek(at));
+  }
+
   async function recordWeeklyEpisode(key, user) {
     if (!fbDb || !user?.uid || fbAuth?.currentUser?.uid !== user.uid) return;
-    const score = weeklyScores(xpWeek()).doc(user.uid);
     const encodedKey = Array.from(new TextEncoder().encode(key), (byte) => byte.toString(16).padStart(2, '0')).join('');
     if (encodedKey.length > 1400) throw new Error('ID episode terlalu panjang');
-    const completion = fbDb.collection('xpCompletions').doc(user.uid).collection('episodes').doc(encodedKey);
+
+    const now = Date.now();
+    const weekId = xpWeek(now);
+    const weekScoreRef = weeklyScores(weekId).doc(user.uid);
+    const completionRef = fbDb.collection('xpCompletions').doc(user.uid).collection('episodes').doc(encodedKey);
+    const baseMeta = {
+      username: String(user.username || 'Penonton').slice(0, 80),
+      frame: wardrobeChoice('avatarFrame', user.avatarFrame),
+      avatar: String(user.avatar || '').startsWith('http') ? String(user.avatar).slice(0, 500) : '',
+      nameStyle: String(user.nameStyle || 'default'),
+    };
+
+    let awarded = false;
     await fbDb.runTransaction(async (tx) => {
-      if ((await tx.get(completion)).exists) return;
-      const previous = await tx.get(score);
-      tx.set(completion, { week: score.parent.parent.id });
-      tx.set(score, { username: user.username.slice(0, 80), frame: wardrobeChoice('avatarFrame', user.avatarFrame), xp: (previous.data()?.xp || 0) + EPISODE_XP });
+      if ((await tx.get(completionRef)).exists) return;
+      const previous = await tx.get(weekScoreRef);
+      tx.set(completionRef, { week: weekId, day: xpDay(now), month: xpMonth(now), at: now });
+      tx.set(weekScoreRef, { ...baseMeta, xp: (previous.data()?.xp || 0) + EPISODE_XP });
+      awarded = true;
     });
+
+    if (awarded) {
+      const FV = window.firebase?.firestore?.FieldValue;
+      const incPayload = FV && typeof FV.increment === 'function'
+        ? { ...baseMeta, xp: FV.increment(EPISODE_XP), updatedAt: now }
+        : null;
+      if (incPayload) {
+        Promise.allSettled([
+          periodScores('today', now).doc(user.uid).set(incPayload, { merge: true }),
+          periodScores('month', now).doc(user.uid).set(incPayload, { merge: true }),
+        ]).catch(() => {});
+      }
+    }
   }
+
   async function weeklyReward(uid, week = xpWeek()) {
     if (!fbDb || !uid) return false;
     const previous = await withTimeout(weeklyScores(xpWeek(Date.parse(week + 'T00:00:00Z') - WEEK_MS)).orderBy('xp', 'desc').limit(1).get(), 3500);
     return previous?.docs[0]?.id === uid;
   }
-  async function paintWeeklyRanking(box, limit, full) {
+
+  function renderTopExpPodium(docs) {
+    const labels = { 1: 'JUARA 1', 2: 'JUARA 2', 3: 'JUARA 3' };
+    return `<ol class="podium-stage" aria-label="Podium tiga peringkat teratas">${[1, 2, 3].map((rank) => {
+      const doc = docs[rank - 1];
+      const row = doc ? doc.data() : null;
+      const name = row ? String(row.username || 'Penonton') : 'Belum terisi';
+      const initials = row ? esc(name.slice(0, 2).toUpperCase()) : '—';
+      const hasPhoto = Boolean(row && row.avatar && /^https?:\/\//i.test(row.avatar));
+      const nameCls = row ? getNameStyleClass(row.nameStyle || 'default') : 'is-empty';
+      return `<li class="podium-col" data-rank="${rank}">
+        <div class="podium-actor">
+          ${rank === 1 ? '<span class="podium-crown" aria-hidden="true">👑</span>' : ''}
+          <div class="podium-av-ring" aria-hidden="true">
+            <div class="podium-av-core">${hasPhoto ? `<img src="${esc(row.avatar)}" alt="" referrerpolicy="no-referrer" />` : initials}</div>
+            <span class="podium-rank-dot">${rank}</span>
+          </div>
+          <span class="podium-name ${nameCls}" title="${esc(name)}">${esc(name)}</span>
+          <span class="podium-xp-pill">${row ? `${Number(row.xp) || 0} XP` : '0 XP'}</span>
+        </div>
+        <div class="podium-pedestal">
+          <span class="podium-num">${rank}</span>
+          <span class="podium-sub-tag">${labels[rank]}</span>
+        </div>
+      </li>`;
+    }).join('')}</ol>`;
+  }
+
+  async function paintPeriodRanking(box, period = 'today', limit = 3, full = false) {
+    const meta = EXP_PERIODS.find((p) => p.id === period) || EXP_PERIODS[0];
     const uid = getSession()?.uid;
-    const week = xpWeek();
-    box.innerHTML = '<p role="status">Memuat ranking mingguan…</p>';
-    if (!fbDb) { box.textContent = 'Ranking komunitas perlu Firebase yang aktif.'; return; }
+    const reqTag = `${period}:${Date.now()}`;
+    box.dataset.rankReq = reqTag;
+    box.innerHTML = `<div class="podium-stage opacity-60" aria-busy="true">${[2, 1, 3].map((r) => `<div class="podium-col" data-rank="${r}"><div class="w-11 h-11 rounded-full skeleton mb-2"></div><div class="podium-pedestal skeleton"></div></div>`).join('')}</div>`;
+    if (!fbDb) {
+      box.innerHTML = `<div class="p-4 text-xs text-[#A6A0B8] text-center">Ranking komunitas perlu Firebase yang aktif.</div>`;
+      return;
+    }
+
     try {
-      const scores = weeklyScores(week);
+      const scores = periodScores(period);
       const [top, self, won] = await withTimeout(Promise.all([
         scores.orderBy('xp', 'desc').limit(limit).get(),
         uid ? scores.doc(uid).get() : null,
-        full ? weeklyReward(uid, week) : false,
+        (full && period === 'week') ? weeklyReward(uid, xpWeek()) : false,
       ]), 5000);
+
+      if (!box.isConnected || box.dataset.rankReq !== reqTag) return;
+
       const xp = self?.data()?.xp || 0;
       const ownIndex = top.docs.findIndex((doc) => doc.id === uid);
       let position = ownIndex + 1;
@@ -2965,37 +3408,97 @@
         const higher = await withTimeout(scores.orderBy('xp', 'desc').orderBy(field, 'desc').endBefore(xp, uid).get(), 5000);
         position = higher.size + 1;
       }
-      if (!box.isConnected || getSession()?.uid !== uid) return;
-      box.innerHTML = `${full ? `<ol class="divide-y divide-white/10">${top.docs.map((doc, i) => {
-        const row = doc.data();
-        return `<li class="flex items-center gap-3 py-2 ${i === 0 ? 'text-amber-200' : ''}"><span class="font-mono-code">#${i + 1}</span><span class="${getFrameClass(row.frame)}"><span class="av-frame-inner rounded-full bg-purple-950 w-8 h-8 flex items-center justify-center" aria-hidden="true">${esc(String(row.username || '?').slice(0, 2).toUpperCase())}</span></span><span class="flex-1 min-w-0 break-words">${esc(row.username || 'Penonton')}</span><strong class="shrink-0">${Number(row.xp)} XP</strong></li>`;
-      }).join('')}</ol>` : renderTopExpPodium(top.docs)}${top.empty ? '<p>Belum ada skor minggu ini.</p>' : ''}
-      <p class="text-sm mt-3">${uid ? (position ? `Posisi lo: #${position} · ${xp} XP` : 'Lo belum punya skor minggu ini.') : 'Masuk buat ikut ranking.'}</p>
-      ${won ? '<button type="button" class="btn-primary mt-3" data-weekly-profile>Pakai gelar di Lemari Profil</button>' : ''}`;
+      if (!box.isConnected || box.dataset.rankReq !== reqTag) return;
+
+      const restDocs = full ? top.docs.slice(3) : [];
+      const restHtml = restDocs.length ? `
+        <ol start="4" class="mt-4 divide-y divide-white/10 border-t border-white/10 pt-2">
+          ${restDocs.map((doc, idx) => {
+            const rankNum = idx + 4;
+            const row = doc.data();
+            const uname = String(row.username || 'Penonton');
+            const isSelf = uid && doc.id === uid;
+            const hasAv = Boolean(row.avatar && /^https?:\/\//i.test(row.avatar));
+            return `
+              <li class="flex items-center gap-3 py-2.5 px-2 rounded-lg ${isSelf ? 'bg-[#6D28D9]/20 border border-purple-400/30' : ''}">
+                <span class="font-mono-code text-xs font-bold text-[#A6A0B8] w-7 shrink-0">#${rankNum}</span>
+                <span class="${getFrameClass(row.frame)} shrink-0">
+                  <span class="av-frame-inner rounded-full bg-purple-950 w-8 h-8 flex items-center justify-center text-[11px] font-bold text-white" aria-hidden="true">
+                    ${hasAv ? `<img src="${esc(row.avatar)}" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover" />` : esc(uname.slice(0, 2).toUpperCase())}
+                  </span>
+                </span>
+                <span class="flex-1 min-w-0 truncate text-xs sm:text-sm font-semibold ${getNameStyleClass(row.nameStyle || 'default')}">${esc(uname)}</span>
+                <strong class="font-mono-code text-xs text-purple-200 shrink-0">${Number(row.xp) || 0} XP</strong>
+              </li>
+            `;
+          }).join('')}
+        </ol>
+      ` : '';
+
+      const posText = uid
+        ? (position ? `Posisi lo ${meta.emptyLabel}: <strong class="text-white">#${position}</strong> · <strong class="text-purple-200">${xp} XP</strong>` : `Lo belum punya XP ${meta.emptyLabel} — tonton episode untuk naik podium!`)
+        : 'Masuk akun untuk tampil di podium Top EXP.';
+
+      box.innerHTML = `
+        ${renderTopExpPodium(top.docs)}
+        ${restHtml}
+        <div class="top-exp-foot">
+          <span>${posText}</span>
+          <span class="font-mono-code text-[10px] text-[#726C85]">${esc(meta.resetNote)}</span>
+        </div>
+        ${won ? '<button type="button" class="btn-primary mt-3 !text-xs" data-weekly-profile>👑 Pakai Gelar Bintang Pekan Ini</button>' : ''}
+      `;
       box.querySelector('[data-weekly-profile]')?.addEventListener('click', () => navigate('profile'));
     } catch {
-      if (box.isConnected) box.textContent = 'Ranking belum bisa dimuat. Coba lagi nanti.';
+      if (!box.isConnected || box.dataset.rankReq !== reqTag) return;
+      box.innerHTML = `
+        ${renderTopExpPodium([])}
+        <div class="top-exp-foot">
+          <span>Belum ada data ${esc(meta.emptyLabel)} (atau izin Firestore belum dibuka untuk koleksi ini).</span>
+          <span class="font-mono-code text-[10px] text-[#726C85]">${esc(meta.resetNote)}</span>
+        </div>
+      `;
     }
   }
-  function renderTopExpPodium(docs) {
-    return `<ol class="top-exp-podium" aria-label="Tiga peringkat teratas">${[1, 2, 3].map((rank) => {
-      const row = docs[rank - 1]?.data();
-      const name = String(row?.username || 'Penonton');
-      return `<li class="top-exp-slot" data-rank="${rank}">
-        <span class="top-exp-rank">#${rank}</span>
-        <span class="${getFrameClass(row?.frame)}" aria-hidden="true"><span class="av-frame-inner top-exp-avatar">${row ? esc(name.slice(0, 2).toUpperCase()) : '–'}</span></span>
-        <strong>${row ? esc(name) : 'Belum terisi'}</strong>
-        <span class="top-exp-score">${row ? `${Number(row.xp)} XP` : '—'}</span>
-      </li>`;
-    }).join('')}</ol>`;
+
+  function paintWeeklyRanking(box, limit, full) {
+    return paintPeriodRanking(box, 'week', limit, full);
   }
 
   function renderHomeTopExpCard() {
     const box = document.getElementById('home-top-exp-card');
     if (!box) return;
-    box.innerHTML = '<div class="top-exp-header"><div><p class="hero-kicker">Ranking mingguan</p><h2 id="top-exp-heading">Top EXP</h2></div><button type="button" class="btn-secondary">Lihat Ranking</button></div><div></div>';
-    box.querySelector('button').onclick = () => navigate('leaderboard');
-    paintWeeklyRanking(box.lastElementChild, 3, false);
+    if (!['today', 'week', 'month'].includes(state.expPeriod)) state.expPeriod = 'today';
+
+    const drawCard = () => {
+      const curMeta = EXP_PERIODS.find((p) => p.id === state.expPeriod) || EXP_PERIODS[0];
+      box.innerHTML = `
+        <div class="top-exp-head">
+          <div>
+            <p class="hero-kicker">${esc(curMeta.kicker)}</p>
+            <h2 id="top-exp-heading" class="text-lg sm:text-2xl font-extrabold text-white mt-0.5">Top EXP</h2>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="top-exp-tabs" role="tablist" aria-label="Periode Top EXP">
+              ${EXP_PERIODS.map((p) => `<button type="button" role="tab" aria-selected="${p.id === state.expPeriod}" data-exp-period="${p.id}" class="top-exp-tab">${esc(p.label)}</button>`).join('')}
+            </div>
+            <button type="button" id="btn-see-all-exp" class="text-xs font-semibold text-[#A78BFA] hover:text-white px-1">Top 10 →</button>
+          </div>
+        </div>
+        <div id="home-exp-stage"></div>
+      `;
+      box.querySelector('#btn-see-all-exp').onclick = () => navigate('leaderboard');
+      box.querySelectorAll('[data-exp-period]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (state.expPeriod === btn.dataset.expPeriod) return;
+          haptic(8);
+          state.expPeriod = btn.dataset.expPeriod;
+          drawCard();
+        });
+      });
+      paintPeriodRanking(box.querySelector('#home-exp-stage'), state.expPeriod, 3, false);
+    };
+    drawCard();
   }
 
   function renderHomeContinueWatching() {
@@ -4068,14 +4571,43 @@
 
   function renderLeaderboardPage() {
     const root = document.getElementById('app-content');
-    root.innerHTML = `<div class="max-w-3xl mx-auto space-y-5">
-      <p class="hero-kicker">Peringkat komunitas</p><h1 class="text-3xl font-bold">Top 10 Minggu Ini</h1>
-      <div class="panel-box p-4" id="weekly-ranking"></div>
-      <section class="panel-box p-4 space-y-2"><h2 class="font-bold">Aturan XP & Hadiah</h2>
-      <p>+25 XP saat episode pertama kali selesai di pemutar yang mendukung deteksi. Klik Play, putar ulang, voting, dan server embed yang tidak melaporkan penyelesaian tidak menambah skor ranking.</p>
-      <p>Skor mingguan mulai lagi setiap Senin pukul 00.00 WIB. XP total buat level profil nggak direset.</p>
-      <p>Juara pekan lalu bisa memakai gelar <strong>Bintang Pekan Ini</strong> lewat Lemari Profil sampai Senin berikutnya. Nggak ada bonus XP. Kalau seri, urutan ID akun Firestore dari terbesar ke terkecil jadi pemutus.</p></section></div>`;
-    paintWeeklyRanking(root.querySelector('#weekly-ranking'), 10, true);
+    if (!['today', 'week', 'month'].includes(state.expPeriod)) state.expPeriod = 'today';
+
+    const drawLb = () => {
+      const curMeta = EXP_PERIODS.find((p) => p.id === state.expPeriod) || EXP_PERIODS[0];
+      root.innerHTML = `
+        <div class="max-w-3xl mx-auto space-y-5">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p class="hero-kicker">${esc(curMeta.kicker)}</p>
+              <h1 class="text-2xl sm:text-3xl font-bold text-white mt-0.5">${esc(curMeta.title)}</h1>
+            </div>
+            <div class="top-exp-tabs" role="tablist" aria-label="Pilih periode leaderboard">
+              ${EXP_PERIODS.map((p) => `<button type="button" role="tab" aria-selected="${p.id === state.expPeriod}" data-lb-period="${p.id}" class="top-exp-tab">${esc(p.label)}</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="panel-box top-exp-panel" id="period-ranking-stage"></div>
+
+          <section class="panel-box p-4 sm:p-5 space-y-2 text-xs sm:text-sm text-[#C9C3D8]">
+            <h2 class="font-bold text-white text-sm sm:text-base">Aturan XP &amp; Hadiah</h2>
+            <p>+25 XP otomatis tercatat saat menonton minimal 2 menit atau menyelesaikan episode pertama kali (unik per episode, tidak bisa di-spam).</p>
+            <p>Peringkat <strong class="text-white">Today</strong> reset setiap pukul 00:00 WIB, <strong class="text-white">Mingguan</strong> setiap Senin 00:00 WIB, dan <strong class="text-white">Bulanan</strong> setiap tanggal 1. Total XP level profil tidak pernah direset.</p>
+            <p>Juara 1 Mingguan pekan lalu membuka gelar khusus <strong class="text-[#FDE68A]">Bintang Pekan Ini</strong> di Lemari Profil sampai Senin berikutnya.</p>
+          </section>
+        </div>
+      `;
+      root.querySelectorAll('[data-lb-period]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (state.expPeriod === btn.dataset.lbPeriod) return;
+          haptic(8);
+          state.expPeriod = btn.dataset.lbPeriod;
+          drawLb();
+        });
+      });
+      paintPeriodRanking(root.querySelector('#period-ranking-stage'), state.expPeriod, 10, true);
+    };
+    drawLb();
   }
 
   // ==================== 8. UNIFIED SEARCH ====================
@@ -4655,7 +5187,7 @@
     if (!url || s < 3) return url;
     try {
       const u = new URL(url);
-      if (/xyurei\.biz\.id|vidsrc|xxiku\.|multiembed\.|autoembed\.|2embed\.|embed\./i.test(u.hostname)) return url;
+      if (/xyurei\.biz\.id|vidsrc|vidfast\.|vidlink\.|xxiku\.|multiembed\.|autoembed\.|2embed\.|embed\./i.test(u.hostname)) return url;
       if (/dailymotion|rumble|youtube|youtu\.be|vimeo/i.test(u.hostname)) {
         u.searchParams.set('start', String(s));
         return u.toString();
@@ -4728,10 +5260,7 @@
           ? `${catItem.externalId || ''} ${catItem.sourceKey || ''} ${catItem.streamUrl || ''}`
           : String(w.seriesKey || '');
         detectedImdb = rawImdbSrc.match(/tt\d+/i)?.[0] || '';
-        fetchedSubTracks = detectedImdb
-          ? await fetchSubtitleTracks(detectedImdb, w.kind === 'tv' ? 'tv' : 'movie', parsedSeason, parsedEp)
-          : [];
-        const firstIndoSub = fetchedSubTracks[0]?.url || '';
+        const firstIndoSub = '';
 
         if (catItem) {
           if (!w.poster && catItem.poster) w.poster = catItem.poster;
@@ -4800,11 +5329,19 @@
       saveWatchProgress();
       stopWatchTimer();
       let outroTriggered = false;
+      let xpClaimedThisView = false;
       const smartOutroSec = w.kind === 'donghua' ? 900 : w.kind === 'tv' ? 2520 : 1320;
       watchTimer = setInterval(() => {
         if (state.route !== 'watch' || document.hidden) return;
         elapsedSec += 1;
         if (elapsedSec % 5 === 0) saveWatchProgress();
+        if (!xpClaimedThisView && elapsedSec >= 120) {
+          xpClaimedThisView = true;
+          awardXP(EPISODE_XP, epKey);
+          markEpisodeWatched(w.kind, w.seriesKey, w.epParam || epNumStr);
+          const activeUser = getSession();
+          if (activeUser) recordWeeklyEpisode(epKey, activeUser).catch(() => {});
+        }
         if (!outroTriggered && state.autoNext && w.kind !== 'movie' && elapsedSec === smartOutroSec) {
           outroTriggered = true;
           triggerAutoNextCountdown();
@@ -4824,11 +5361,53 @@
           <div id="watch-player-wrap" class="relative z-40 -mx-4 sm:mx-0 sm:rounded-xl overflow-hidden bg-black border-b sm:border border-white/10 ambient-cinema-glow">
             <div id="watch-aspect-box" class="watch-aspect aspect-video w-full bg-[#07060B] overflow-hidden"></div>
             <div id="custom-sub-overlay" class="sub-pos-mid" aria-live="off"></div>
-            <div id="fs-sub-mini" aria-label="Kontrol cepat subtitle fullscreen">
-              <button type="button" id="fs-sub-play">▶ Sub</button>
-              <button type="button" id="fs-sub-m1">-1d</button>
-              <button type="button" id="fs-sub-p1">+1d</button>
-              <button type="button" id="fs-sub-cc">CC</button>
+            <button type="button" id="player-cc-btn" aria-label="Pilih Subtitle" title="Subtitle (CC)">
+              <span class="cc-dot"></span>
+              <span id="player-cc-lbl">CC</span>
+            </button>
+            <div id="player-cc-pop" class="hidden" role="dialog" aria-label="Menu Subtitle">
+              <div class="px-3 py-2 border-b border-white/10 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="text-xs font-bold text-white">Subtitle</span>
+                  <span id="cc-pop-status" class="font-mono-code text-[9px] text-purple-300 truncate">Mencari...</span>
+                </div>
+                <button type="button" id="cc-pop-close" aria-label="Tutup" class="text-xs text-[#A6A0B8] hover:text-white px-1">✕</button>
+              </div>
+              <div id="player-cc-list"></div>
+              <div class="px-2.5 py-2 border-t border-white/10 space-y-1.5 bg-black/30">
+                <div class="flex items-center justify-between gap-1">
+                  <button type="button" id="cc-play-btn" class="cc-mini-btn">▶ Sub</button>
+                  <span id="cc-clock-txt" class="font-mono-code text-[10px] text-purple-200">00:00</span>
+                  <div class="flex items-center gap-1">
+                    <button type="button" id="cc-m05" title="Mundur 0.5 detik" class="cc-mini-btn">-0.5</button>
+                    <button type="button" id="cc-p05" title="Maju 0.5 detik" class="cc-mini-btn">+0.5</button>
+                    <button type="button" id="cc-sz" title="Ukuran" class="cc-mini-btn">Aa</button>
+                    <button type="button" id="cc-col" title="Warna" class="cc-mini-btn">🎨</button>
+                    <button type="button" id="cc-more-sync" title="Pas-kan timing" class="cc-mini-btn">🎯</button>
+                  </div>
+                </div>
+                <div id="cc-sync-extra" class="hidden space-y-1.5 pt-1.5 border-t border-white/10">
+                  <div class="flex items-center justify-between gap-1 text-[10px] text-[#A6A0B8]">
+                    <span>Offset: <strong id="cc-offset-txt" class="font-mono-code text-purple-200">0.0d</strong></span>
+                    <div class="flex items-center gap-1">
+                      <button type="button" id="cc-m2" class="cc-mini-btn">-2d</button>
+                      <button type="button" id="cc-off-rst" class="cc-mini-btn">0</button>
+                      <button type="button" id="cc-p2" class="cc-mini-btn">+2d</button>
+                      <button type="button" id="cc-pos" title="Posisi" class="cc-mini-btn">↕</button>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <input id="cc-time-slider" type="range" min="0" max="7200" value="0" step="1" aria-label="Waktu subtitle" class="flex-1 accent-purple-500 h-1 cursor-pointer" />
+                    <input id="cc-jump-inp" type="text" placeholder="mm:ss" inputmode="numeric" class="w-11 h-6 px-1 rounded bg-[#14111D] border border-white/15 font-mono-code text-[10px] text-white text-center" />
+                    <button type="button" id="cc-jump-go" class="cc-mini-btn">Set</button>
+                  </div>
+                  <div class="space-y-1">
+                    <div class="text-[9px] font-mono-code text-purple-300 uppercase">Tap dialog yang sedang diucap (Pas-kan):</div>
+                    <div id="cc-cue-snap-list" class="space-y-1 max-h-24 overflow-y-auto"></div>
+                  </div>
+                </div>
+              </div>
+              <input id="inp-sub-upload" type="file" accept=".srt,.vtt,text/vtt,text/plain" class="hidden" />
             </div>
             <div id="danmaku-layer" class="absolute inset-x-0 top-2 h-24 overflow-hidden pointer-events-none z-10"></div>
             <div id="autonext-overlay" class="hidden absolute bottom-3 right-3 z-20 panel-box p-3 bg-[#14111D]/95 border-purple-400/50 flex items-center gap-3 max-w-xs">
@@ -4907,66 +5486,8 @@
             <div id="srv-bar" class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
               ${servers.map((s, i) => `<button type="button" data-si="${i}" class="srv-btn ${i === w.serverIdx ? 'is-active' : ''}">${esc(s.name || `Server ${i + 1}`)}</button>`).join('')}
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#726C85] leading-snug">
-              <span>Tips: Aktifkan <strong class="text-purple-300">CC → Indonesian</strong> di player. Jika server terblokir sandbox, pindah server atau matikan Anti-Popup.</span>
-              ${data.subtitle_url ? `<a href="${esc(data.subtitle_url)}" target="_blank" rel="noopener noreferrer" class="text-emerald-300 hover:text-emerald-200 underline shrink-0">📥 Sub Indo (.SRT)</a>` : ''}
-            </div>
+            <p class="text-[11px] text-[#726C85] leading-snug">Subtitle otomatis ada di tombol <strong class="text-purple-300">CC</strong> pojok kanan atas layar video. Jika ada server terblokir sandbox, pindah server atau matikan Anti-Popup.</p>
           </section>` : ''}
-
-          <section id="sub-studio-box" class="panel-box p-3.5 space-y-3 border-purple-400/25">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="px-2 py-0.5 rounded bg-[#6D28D9]/30 border border-purple-400/40 font-mono-code text-[10px] font-bold text-purple-200 uppercase shrink-0">CC SUBTITLE</span>
-                <span id="sub-status-txt" class="text-xs text-[#C9C3D8] truncate">${fetchedSubTracks.length ? `Memuat ${fetchedSubTracks[0].label}...` : 'Siap muat file .SRT / .VTT'}</span>
-              </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <button type="button" id="btn-sub-toggle" class="px-2.5 py-1 rounded-md border font-mono-code text-[10px] font-semibold bg-emerald-500/20 border-emerald-400/50 text-emerald-200">CC: ON</button>
-                <label for="inp-sub-upload" class="px-2.5 py-1 rounded-md border border-white/15 bg-white/5 hover:bg-white/10 font-mono-code text-[10px] font-semibold text-white cursor-pointer">📂 .SRT/.VTT</label>
-                <input id="inp-sub-upload" type="file" accept=".srt,.vtt,text/vtt,text/plain" class="hidden" />
-              </div>
-            </div>
-
-            ${fetchedSubTracks.length ? `
-            <div class="flex flex-wrap items-center gap-2">
-              <select id="sel-sub-track" aria-label="Pilih Track Subtitle" class="flex-1 min-w-[160px] min-h-[34px] px-2.5 py-1 rounded-lg bg-[#09080D] border border-white/12 text-xs text-white">
-                ${fetchedSubTracks.map((tr, idx) => `<option value="${idx}">${esc(tr.label)}</option>`).join('')}
-              </select>
-              <a id="btn-sub-dl-direct" href="${esc(fetchedSubTracks[0].url)}" target="_blank" rel="noopener noreferrer" class="btn-secondary !min-h-[34px] !py-1 !px-2.5 !text-[11px] shrink-0">⬇ .SRT</a>
-            </div>` : ''}
-
-            <div class="p-2.5 rounded-xl bg-[#09080D] border border-white/10 space-y-2.5">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <button type="button" id="btn-sub-play" class="btn-primary !min-h-[32px] !py-1 !px-3.5 !text-xs">▶ Mulai Sub</button>
-                  <span id="sub-clock-disp" class="font-mono-code text-xs font-bold text-purple-200 px-2 py-1 rounded bg-white/5">00:00</span>
-                </div>
-                <div class="flex items-center gap-1">
-                  <input id="inp-sub-jump" type="text" placeholder="mm:ss" inputmode="numeric" class="w-16 min-h-[30px] px-2 py-0.5 rounded bg-[#14111D] border border-white/12 font-mono-code text-[11px] text-white text-center placeholder:text-[#726C85]" />
-                  <button type="button" id="btn-sub-jump" class="btn-secondary !min-h-[30px] !py-0.5 !px-2 !text-[10px]">Set</button>
-                </div>
-              </div>
-
-              <input id="sub-time-slider" type="range" min="0" max="7200" value="0" step="0.5" aria-label="Geser waktu subtitle" class="w-full accent-purple-500 h-1.5 rounded-lg cursor-pointer" />
-
-              <div class="flex flex-wrap items-center justify-between gap-1.5">
-                <div class="flex flex-wrap items-center gap-1">
-                  <button type="button" data-sub-nudge="-10" class="srv-btn !min-h-[28px] !py-0.5 !px-2 !text-[10px]">-10d</button>
-                  <button type="button" data-sub-nudge="-2" class="srv-btn !min-h-[28px] !py-0.5 !px-2 !text-[10px]">-2d</button>
-                  <button type="button" data-sub-nudge="-0.5" class="srv-btn !min-h-[28px] !py-0.5 !px-2 !text-[10px]">-0.5d</button>
-                  <button type="button" data-sub-nudge="0.5" class="srv-btn !min-h-[28px] !py-0.5 !px-2 !text-[10px]">+0.5d</button>
-                  <button type="button" data-sub-nudge="2" class="srv-btn !min-h-[28px] !py-0.5 !px-2 !text-[10px]">+2d</button>
-                  <button type="button" data-sub-nudge="10" class="srv-btn !min-h-[28px] !py-0.5 !px-2 !text-[10px]">+10d</button>
-                </div>
-                <div class="flex items-center gap-1">
-                  <button type="button" id="btn-sub-size" title="Ukuran teks" class="srv-btn !min-h-[28px] !py-0.5 !px-2 !text-[10px]">Aa</button>
-                  <button type="button" id="btn-sub-pos" title="Posisi subtitle" class="srv-btn !min-h-[28px] !py-0.5 !px-2 !text-[10px]">↕ Posisi</button>
-                  <button type="button" id="btn-sub-col" title="Warna teks" class="srv-btn !min-h-[28px] !py-0.5 !px-2 !text-[10px]">🎨</button>
-                </div>
-              </div>
-
-              <div id="sub-preview-line" class="text-[11px] text-[#A6A0B8] italic truncate border-t border-white/5 pt-1.5">Tekan ▶ Play di video lalu tekan ▶ Mulai Sub (atau geser slider ke menit video).</div>
-            </div>
-          </section>
 
           <section id="dl-drawer" class="hidden panel-box p-4 space-y-2.5">
             <div class="font-mono-code text-xs uppercase text-[#A6A0B8]">Unduh Episode / Video</div>
@@ -5123,256 +5644,585 @@
         });
       }
 
-      // ==================== CUSTOM SUBTITLE STUDIO ENGINE ====================
+      // ==================== IN-PLAYER PRECISION AUTO-SYNC CC ENGINE ====================
       (() => {
         stopSubEngine();
-        const subPrefs = loadJSON('7h_v3_sub_prefs', { on: true, size: 'md', pos: 'mid', col: 'white' });
+        const subPrefs = loadJSON('7h_v3_sub_prefs', { on: true, size: 'md', pos: 'low', col: 'white' });
+        const offsetMap = loadJSON('7h_v3_sub_offsets', {});
         const overlayEl = document.getElementById('custom-sub-overlay');
-        const statusEl = document.getElementById('sub-status-txt');
-        const toggleBtn = document.getElementById('btn-sub-toggle');
-        const playBtn = document.getElementById('btn-sub-play');
-        const clockEl = document.getElementById('sub-clock-disp');
-        const sliderEl = document.getElementById('sub-time-slider');
-        const previewEl = document.getElementById('sub-preview-line');
-        const selTrackEl = document.getElementById('sel-sub-track');
-        const dlDirectEl = document.getElementById('btn-sub-dl-direct');
-        const fsPlayBtn = document.getElementById('fs-sub-play');
-        const fsCcBtn = document.getElementById('fs-sub-cc');
+        const ccBtn = document.getElementById('player-cc-btn');
+        const ccLbl = document.getElementById('player-cc-lbl');
+        const ccPop = document.getElementById('player-cc-pop');
+        const ccList = document.getElementById('player-cc-list');
+        const ccStatus = document.getElementById('cc-pop-status');
+        const ccPlayBtn = document.getElementById('cc-play-btn');
+        const ccClock = document.getElementById('cc-clock-txt');
+        const ccSlider = document.getElementById('cc-time-slider');
+        const ccSyncExtra = document.getElementById('cc-sync-extra');
+        const ccOffsetTxt = document.getElementById('cc-offset-txt');
+        const ccSnapList = document.getElementById('cc-cue-snap-list');
 
+        let tracks = [];
+        let activeTrackId = 'off';
         let subCues = [];
-        let subTime = Math.max(0, Number(w.resumeSec) || 0);
+        let syncMode = 'manual'; // 'native' | 'auto' | 'manual'
+        let baseVideoTime = Math.max(0, Number(w.resumeSec) || 0);
+        let basePerfMs = performance.now();
         let subRunning = false;
-        let lastTickMs = performance.now();
+        let subOffset = 0; // offset dalam detik (tetap awet saat Auto-Sync update!)
         let lastRenderedText = null;
+        let lastSnapAnchor = -1;
+        let translateJobId = 0;
 
         function saveSubPrefs() { saveJSON('7h_v3_sub_prefs', subPrefs); }
+        function getOffsetKey(tid) { return `${epKey}:${tid || activeTrackId}`; }
+        function saveCurrentOffset() {
+          offsetMap[getOffsetKey()] = Number(subOffset.toFixed(2));
+          const ks = Object.keys(offsetMap);
+          if (ks.length > 80) delete offsetMap[ks[0]];
+          saveJSON('7h_v3_sub_offsets', offsetMap);
+          updateOffsetUI();
+        }
+        function updateOffsetUI() {
+          if (!ccOffsetTxt) return;
+          const sign = subOffset > 0 ? '+' : '';
+          ccOffsetTxt.textContent = `${sign}${subOffset.toFixed(1)}d`;
+        }
 
-        function applySubOverlayStyle() {
+        function getVideoTimeNow() {
+          const nativeVid = document.getElementById('watch-video');
+          if (nativeVid && Number.isFinite(nativeVid.currentTime)) {
+            syncMode = 'native';
+            baseVideoTime = nativeVid.currentTime;
+            basePerfMs = performance.now();
+            subRunning = !nativeVid.paused;
+            return baseVideoTime;
+          }
+          if (!subRunning) return baseVideoTime;
+          return Math.max(0, baseVideoTime + (performance.now() - basePerfMs) / 1000);
+        }
+
+        function getEffectiveSubTime() {
+          return Math.max(0, getVideoTimeNow() + subOffset);
+        }
+
+        function setManualVideoTime(sec, autoStart = null) {
+          baseVideoTime = Math.max(0, Number(sec) || 0);
+          basePerfMs = performance.now();
+          if (autoStart !== null) subRunning = Boolean(autoStart);
+          updatePlayUI();
+          lastSnapAnchor = -1;
+          paintSubNow();
+        }
+
+        function updateCCBadge() {
+          if (!ccBtn || !ccLbl) return;
+          const activeTr = tracks.find((t) => t.id === activeTrackId);
+          const isOn = Boolean(subPrefs.on && activeTrackId !== 'off' && subCues.length);
+          ccBtn.classList.toggle('is-active', isOn);
+          const syncIcon = syncMode === 'auto' || syncMode === 'native' ? '⚡' : '';
+          ccLbl.textContent = isOn ? `CC·${activeTr?.short || 'ID'}${syncIcon}` : 'CC';
+        }
+
+        function updateStatusLabel() {
+          if (!ccStatus) return;
+          if (!subCues.length) return;
+          if (syncMode === 'auto' || syncMode === 'native') {
+            ccStatus.textContent = '⚡ Auto-Sync Pas';
+            ccStatus.className = 'font-mono-code text-[9px] text-emerald-300 truncate';
+          } else {
+            ccStatus.textContent = subRunning ? '● Jalan (Manual)' : '⏸ Jeda (Manual)';
+            ccStatus.className = 'font-mono-code text-[9px] text-amber-300 truncate';
+          }
+        }
+
+        function applyOverlayPos() {
           if (!overlayEl) return;
           overlayEl.classList.remove('sub-pos-low', 'sub-pos-mid', 'sub-pos-top');
-          overlayEl.classList.add(`sub-pos-${subPrefs.pos || 'mid'}`);
-          if (toggleBtn) {
-            toggleBtn.textContent = `CC: ${subPrefs.on ? 'ON' : 'OFF'}`;
-            toggleBtn.className = `px-2.5 py-1 rounded-md border font-mono-code text-[10px] font-semibold ${subPrefs.on ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' : 'bg-white/5 border-white/15 text-[#A6A0B8]'}`;
-          }
-          if (fsCcBtn) fsCcBtn.textContent = subPrefs.on ? 'CC ON' : 'CC OFF';
+          overlayEl.classList.add(`sub-pos-${subPrefs.pos || 'low'}`);
         }
 
-        function syncPlayButtonUI() {
-          if (playBtn) {
-            playBtn.textContent = subRunning ? '⏸ Jeda Sub' : '▶ Mulai Sub';
-            playBtn.classList.toggle('bg-emerald-600', subRunning);
+        function updatePlayUI() {
+          if (!ccPlayBtn) return;
+          if (syncMode === 'auto' || syncMode === 'native') {
+            ccPlayBtn.textContent = subRunning ? '⚡ Sync' : '⏸ Sync';
+            ccPlayBtn.classList.toggle('is-on', subRunning);
+          } else {
+            ccPlayBtn.textContent = subRunning ? '⏸ Sub' : '▶ Sub';
+            ccPlayBtn.classList.toggle('is-on', subRunning);
           }
-          if (fsPlayBtn) fsPlayBtn.textContent = subRunning ? '⏸ Sub' : '▶ Sub';
+          updateStatusLabel();
         }
 
-        function findActiveCue(sec) {
-          if (!subCues.length) return null;
+        function findCueIndex(sec) {
+          if (!subCues.length) return -1;
           let lo = 0, hi = subCues.length - 1;
           while (lo <= hi) {
             const mid = (lo + hi) >> 1;
             const c = subCues[mid];
             if (sec < c.start) hi = mid - 1;
             else if (sec > c.end) lo = mid + 1;
-            else return c;
+            else return mid;
           }
-          return null;
+          return -1;
         }
 
-        function paintSubAt(sec) {
-          const safeSec = Math.max(0, sec);
-          if (clockEl) clockEl.textContent = formatDuration(safeSec);
-          if (sliderEl && document.activeElement !== sliderEl) {
-            sliderEl.value = String(Math.min(Number(sliderEl.max) || 7200, Math.floor(safeSec)));
+        function findNearestCueIndex(sec) {
+          if (!subCues.length) return 0;
+          let lo = 0, hi = subCues.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (subCues[mid].end < sec) lo = mid + 1;
+            else hi = mid;
           }
-          const cue = findActiveCue(safeSec);
-          const nextTxt = (subPrefs.on && cue) ? cue.text : '';
+          return lo;
+        }
+
+        function renderDialogSnapList(sec) {
+          if (!ccSnapList || !ccSyncExtra || ccSyncExtra.classList.contains('hidden')) return;
+          if (!subCues.length) {
+            ccSnapList.innerHTML = `<div class="text-[10px] text-[#726C85]">Belum ada track subtitle.</div>`;
+            return;
+          }
+          const nearIdx = findNearestCueIndex(sec);
+          if (nearIdx === lastSnapAnchor) return;
+          lastSnapAnchor = nearIdx;
+          const start = Math.max(0, nearIdx - 1);
+          const end = Math.min(subCues.length, nearIdx + 3);
+          const slice = subCues.slice(start, end);
+          ccSnapList.innerHTML = slice.map((c, idx) => {
+            const realIdx = start + idx;
+            const isNow = sec >= c.start && sec <= c.end;
+            return `
+              <button type="button" data-snap-idx="${realIdx}" class="cc-cue-snap ${isNow ? 'is-now' : ''}">
+                <span class="font-mono-code text-[9px] text-purple-300 shrink-0">${formatDuration(c.start)}</span>
+                <span class="truncate">${esc(c.text.replace(/\n/g, ' '))}</span>
+              </button>
+            `;
+          }).join('');
+          ccSnapList.querySelectorAll('[data-snap-idx]').forEach((b) => {
+            b.addEventListener('click', () => {
+              const targetCue = subCues[parseInt(b.dataset.snapIdx, 10)];
+              if (!targetCue) return;
+              if (syncMode === 'auto' || syncMode === 'native') {
+                // Di mode Auto-Sync, hitung offset presisi terhadap jam video asli!
+                subOffset = targetCue.start - getVideoTimeNow();
+                saveCurrentOffset();
+              } else {
+                // Di mode Manual, langsung pas-kan jam subtitle ke awal dialog ini & jalankan!
+                subOffset = 0;
+                saveCurrentOffset();
+                setManualVideoTime(targetCue.start, true);
+              }
+              lastRenderedText = null;
+              lastSnapAnchor = -1;
+              paintSubNow();
+              showToast(`Subtitle pas di ${formatDuration(targetCue.start)}!`);
+            });
+          });
+        }
+
+        function paintSubNow() {
+          const effSec = getEffectiveSubTime();
+          if (ccClock) ccClock.textContent = formatDuration(effSec);
+          if (ccSlider && document.activeElement !== ccSlider) {
+            ccSlider.value = String(Math.min(Number(ccSlider.max) || 7200, Math.floor(effSec)));
+          }
+          const activeIdx = findCueIndex(effSec);
+          const cue = activeIdx >= 0 ? subCues[activeIdx] : null;
+          const nextTxt = (subPrefs.on && activeTrackId !== 'off' && cue) ? cue.text : '';
           if (overlayEl && nextTxt !== lastRenderedText) {
             lastRenderedText = nextTxt;
-            if (nextTxt) {
-              overlayEl.innerHTML = `<span class="custom-sub-cue sub-sz-${subPrefs.size || 'md'} sub-col-${subPrefs.col || 'white'}">${esc(nextTxt)}</span>`;
-            } else {
-              overlayEl.innerHTML = '';
-            }
+            overlayEl.innerHTML = nextTxt
+              ? `<span class="custom-sub-cue sub-sz-${subPrefs.size || 'md'} sub-col-${subPrefs.col || 'white'}">${esc(nextTxt)}</span>`
+              : '';
           }
-          if (previewEl && subCues.length) {
-            if (cue) {
-              previewEl.textContent = `💬 "${cue.text.replace(/\n/g, ' ')}"`;
-              previewEl.classList.remove('text-[#A6A0B8]');
-              previewEl.classList.add('text-purple-200');
-            } else {
-              const upcoming = subCues.find((c) => c.start >= safeSec);
-              previewEl.textContent = upcoming
-                ? `Berikutnya (${formatDuration(upcoming.start)}): "${upcoming.text.replace(/\n/g, ' ').slice(0, 68)}"`
-                : 'Akhir subtitle tercapai.';
-              previewEl.classList.add('text-[#A6A0B8]');
-              previewEl.classList.remove('text-purple-200');
-            }
-          }
+          renderDialogSnapList(effSec);
         }
 
-        function setLoadedCues(cues, label) {
-          subCues = Array.isArray(cues) ? cues : [];
+        function renderTrackMenu() {
+          if (!ccList) return;
+          const offRow = `
+            <button type="button" data-cc-pick="off" class="cc-opt-btn ${(!subPrefs.on || activeTrackId === 'off') ? 'is-picked' : ''}">
+              <span>Mati (Off)</span>
+              ${(!subPrefs.on || activeTrackId === 'off') ? '<span>✓</span>' : ''}
+            </button>
+          `;
+          const trackRows = tracks.map((tr) => {
+            const picked = subPrefs.on && activeTrackId === tr.id;
+            return `
+              <button type="button" data-cc-pick="${esc(tr.id)}" class="cc-opt-btn ${picked ? 'is-picked' : ''}">
+                <span class="truncate">${esc(tr.label)}</span>
+                ${picked ? '<span>✓</span>' : ''}
+              </button>
+            `;
+          }).join('');
+          const uploadRow = `
+            <label for="inp-sub-upload" class="cc-opt-btn border-t border-white/10 mt-1 pt-1.5 text-purple-200">
+              <span>📂 Upload .SRT / .VTT</span>
+              <span>+</span>
+            </label>
+          `;
+          ccList.innerHTML = offRow + trackRows + uploadRow;
+          ccList.querySelectorAll('[data-cc-pick]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const id = btn.dataset.ccPick;
+              if (id === 'off') {
+                subPrefs.on = false;
+                activeTrackId = 'off';
+                saveSubPrefs();
+                lastRenderedText = null;
+                paintSubNow();
+                updateCCBadge();
+                renderTrackMenu();
+                ccPop?.classList.add('hidden');
+                ccBtn?.classList.remove('is-open');
+                return;
+              }
+              const tr = tracks.find((t) => t.id === id);
+              if (tr) {
+                selectAndLoadTrack(tr, true);
+                ccPop?.classList.add('hidden');
+                ccBtn?.classList.remove('is-open');
+              }
+            });
+          });
+        }
+
+        async function runBackgroundIndoTranslate(cuesRef, jobId) {
+          if (!cuesRef.length) return;
+          const BATCH = 20;
+          const nowSec = getEffectiveSubTime();
+          const startIdx = Math.max(0, cuesRef.findIndex((c) => c.end >= nowSec) - 2);
+          const order = [];
+          for (let i = startIdx; i < cuesRef.length; i += BATCH) order.push(i);
+          for (let i = 0; i < startIdx; i += BATCH) order.push(i);
+
+          for (const idx of order) {
+            if (translateJobId !== jobId || state.route !== 'watch') return;
+            const slice = cuesRef.slice(idx, idx + BATCH).filter((c) => !c._translated);
+            if (!slice.length) continue;
+            await translateCueBatchToIndo(slice);
+            if (translateJobId !== jobId || state.route !== 'watch') return;
+            lastRenderedText = null;
+            lastSnapAnchor = -1;
+            paintSubNow();
+          }
+          if (translateJobId === jobId) updateStatusLabel();
+        }
+
+        async function selectAndLoadTrack(tr, fromUser = false) {
+          translateJobId += 1;
+          const myJob = translateJobId;
+          subPrefs.on = true;
+          activeTrackId = tr.id;
+          subOffset = Number(offsetMap[getOffsetKey(tr.id)]) || 0;
+          updateOffsetUI();
+          saveSubPrefs();
+          renderTrackMenu();
+          if (ccStatus) ccStatus.textContent = 'Memuat...';
+
+          const rawCues = tr.localCues ? tr.localCues : await downloadAndParseSubtitle(tr.url);
+          if (translateJobId !== myJob || state.route !== 'watch') return;
+
+          const cues = rawCues.map((c) => ({ start: c.start, end: c.end, text: c.text, origText: c.text, _translated: !tr.autoTranslate }));
+          subCues = cues;
           lastRenderedText = null;
-          if (subCues.length) {
-            const maxEnd = Math.ceil(subCues[subCues.length - 1].end || 7200);
-            if (sliderEl) sliderEl.max = String(Math.max(300, maxEnd));
-            if (statusEl) statusEl.textContent = `✓ ${label} (${subCues.length} baris siap)`;
+          lastSnapAnchor = -1;
+
+          if (cues.length) {
+            const maxEnd = Math.ceil(cues[cues.length - 1].end || 7200);
+            if (ccSlider) ccSlider.max = String(Math.max(300, maxEnd));
+            updateCCBadge();
+            updateStatusLabel();
+            paintSubNow();
+            if (tr.autoTranslate) {
+              if (ccStatus) ccStatus.textContent = 'Menerjemahkan ID...';
+              runBackgroundIndoTranslate(cues, myJob);
+            }
+            if (fromUser) showToast(`Subtitle: ${tr.label}`);
           } else {
-            if (statusEl) statusEl.textContent = `Subtitle "${label}" kosong / gagal dimuat`;
+            if (ccStatus) ccStatus.textContent = 'Gagal muat track';
+            updateCCBadge();
+            if (!fromUser) {
+              const nextIdx = tracks.findIndex((x) => x.id === tr.id) + 1;
+              if (nextIdx > 0 && nextIdx < tracks.length) {
+                selectAndLoadTrack(tracks[nextIdx], false);
+              }
+            }
           }
-          paintSubAt(subTime);
         }
 
-        async function loadTrackFromUrl(url, label) {
-          if (statusEl) statusEl.textContent = `Mengunduh ${label}...`;
-          const cues = await downloadAndParseSubtitle(url);
-          if (state.route !== 'watch') return;
-          setLoadedCues(cues, label);
-        }
-
-        // Precision 100ms timer: auto-syncs to native <video> if present, otherwise runs manual clock
+        // High-precision 50ms loop (20Hz) with drift-free performance.now()
         subTickTimer = setInterval(() => {
           if (state.route !== 'watch') { stopSubEngine(); return; }
-          const now = performance.now();
-          const dt = (now - lastTickMs) / 1000;
-          lastTickMs = now;
-          const nativeVid = document.getElementById('watch-video');
-          if (nativeVid && Number.isFinite(nativeVid.currentTime)) {
-            subTime = nativeVid.currentTime;
-            subRunning = !nativeVid.paused;
-            syncPlayButtonUI();
-          } else if (subRunning && !document.hidden) {
-            subTime += Math.min(dt, 0.5);
-          }
-          paintSubAt(subTime);
-        }, 120);
+          paintSubNow();
+        }, 50);
 
-        // Listen for postMessage time updates from VidSrc.party (Auto-Sync!)
+        // Full postMessage Auto-Sync listener: VidFast, VidSrc.party, VidLink, Braflix, JWPlayer, Plyr
         subMsgHandler = (ev) => {
           if (state.route !== 'watch') return;
           try {
-            const d = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
-            const watched = d?.data?.progress?.watched ?? d?.currentTime ?? d?.time;
-            if (Number.isFinite(Number(watched)) && Number(watched) >= 0) {
-              subTime = Number(watched);
-              subRunning = true;
-              syncPlayButtonUI();
-              paintSubAt(subTime);
+            const raw = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+            if (!raw || typeof raw !== 'object') return;
+
+            // 1. Standard PLAYER_EVENT (VidFast, VidSrc.party, VidLink, Braflix)
+            if (raw.type === 'PLAYER_EVENT' && raw.data) {
+              const evName = String(raw.data.event || '').toLowerCase();
+              const ct = Number(raw.data.currentTime);
+              const dur = Number(raw.data.duration);
+              if (Number.isFinite(dur) && dur > 60 && ccSlider) ccSlider.max = String(Math.ceil(dur));
+              if (Number.isFinite(ct) && ct >= 0) {
+                syncMode = 'auto';
+                baseVideoTime = ct;
+                basePerfMs = performance.now();
+                if (evName === 'pause' || evName === 'ended' || evName === 'waiting' || evName === 'buffering') {
+                  subRunning = false;
+                } else if (evName === 'play' || evName === 'playing' || evName === 'timeupdate') {
+                  subRunning = true;
+                }
+                updateCCBadge();
+                updatePlayUI();
+                paintSubNow();
+              }
+              return;
+            }
+
+            // 2. VidSrc.party PLAYER_PHASE (detect playing/paused/failed)
+            if (raw.type === 'PLAYER_PHASE' && raw.data) {
+              const ph = String(raw.data.phase || '').toLowerCase();
+              if (ph === 'playing') {
+                syncMode = 'auto';
+                basePerfMs = performance.now();
+                subRunning = true;
+                updateCCBadge();
+                updatePlayUI();
+              }
+              return;
+            }
+
+            // 3. MEDIA_DATA progress payload
+            if (raw.type === 'MEDIA_DATA' && raw.data && typeof raw.data === 'object') {
+              const entries = Object.values(raw.data);
+              const first = entries.find((x) => x && x.progress && Number.isFinite(Number(x.progress.watched)));
+              if (first) {
+                const ct = Number(first.progress.watched);
+                syncMode = 'auto';
+                baseVideoTime = ct;
+                basePerfMs = performance.now();
+                subRunning = true;
+                updateCCBadge();
+                updatePlayUI();
+                paintSubNow();
+              }
+              return;
+            }
+
+            // 4. Generic player currentTime / time messages
+            const genericCt = Number(raw.currentTime ?? raw.time ?? raw.data?.progress?.watched);
+            if (Number.isFinite(genericCt) && genericCt >= 0) {
+              syncMode = 'auto';
+              baseVideoTime = genericCt;
+              basePerfMs = performance.now();
+              if (raw.paused === true || raw.event === 'pause') subRunning = false;
+              else if (raw.paused === false || raw.event === 'play' || raw.event === 'timeupdate') subRunning = true;
+              updateCCBadge();
+              updatePlayUI();
+              paintSubNow();
             }
           } catch {}
         };
         window.addEventListener('message', subMsgHandler);
 
-        const togglePlaySub = () => {
-          subRunning = !subRunning;
-          lastTickMs = performance.now();
-          syncPlayButtonUI();
-          if (subRunning && !subCues.length) showToast('Upload file .SRT/.VTT atau pilih track Sub Indo dulu.');
+        // Fallback untuk server tanpa postMessage (VidSrc.pk): mulai halus saat iframe diklik pertama kali
+        subBlurHandler = () => {
+          if (state.route !== 'watch' || syncMode !== 'manual' || subRunning || !subCues.length) return;
+          const ifr = document.getElementById('watch-iframe');
+          if (ifr && document.activeElement === ifr) {
+            basePerfMs = performance.now();
+            subRunning = true;
+            updatePlayUI();
+          }
         };
-        const nudgeSub = (delta) => {
-          subTime = Math.max(0, subTime + delta);
-          lastTickMs = performance.now();
-          paintSubAt(subTime);
-          showToast(`Subtitle ${delta >= 0 ? '+' : ''}${delta}d (${formatDuration(subTime)})`);
+        window.addEventListener('blur', subBlurHandler);
+
+        // Reset syncMode cleanly when switching server
+        const origMountTrigger = document.getElementById('srv-bar');
+        origMountTrigger?.addEventListener('click', (e) => {
+          if (!e.target.closest('[data-si]')) return;
+          syncMode = 'manual';
+          baseVideoTime = 0;
+          basePerfMs = performance.now();
+          subRunning = false;
+          updateCCBadge();
+          updatePlayUI();
+          paintSubNow();
+        });
+
+        ccBtn?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const opening = ccPop?.classList.contains('hidden');
+          ccPop?.classList.toggle('hidden', !opening);
+          ccBtn.classList.toggle('is-open', opening);
+          if (opening) {
+            lastSnapAnchor = -1;
+            paintSubNow();
+          }
+        });
+        document.getElementById('cc-pop-close')?.addEventListener('click', () => {
+          ccPop?.classList.add('hidden');
+          ccBtn?.classList.remove('is-open');
+        });
+        subDocClickHandler = (e) => {
+          if (!ccPop || ccPop.classList.contains('hidden')) return;
+          if (!ccPop.contains(e.target) && e.target !== ccBtn && !ccBtn?.contains(e.target)) {
+            ccPop.classList.add('hidden');
+            ccBtn?.classList.remove('is-open');
+          }
         };
+        document.addEventListener('click', subDocClickHandler);
 
-        playBtn?.addEventListener('click', togglePlaySub);
-        fsPlayBtn?.addEventListener('click', togglePlaySub);
-        document.getElementById('fs-sub-m1')?.addEventListener('click', () => nudgeSub(-1));
-        document.getElementById('fs-sub-p1')?.addEventListener('click', () => nudgeSub(1));
+        ccPlayBtn?.addEventListener('click', () => {
+          if (syncMode === 'auto' || syncMode === 'native') {
+            showToast('Mode Auto-Sync aktif — otomatis ikut video!');
+            return;
+          }
+          if (subRunning) {
+            baseVideoTime = getVideoTimeNow();
+            subRunning = false;
+          } else {
+            basePerfMs = performance.now();
+            subRunning = true;
+          }
+          updatePlayUI();
+        });
 
-        const toggleCC = () => {
-          subPrefs.on = !subPrefs.on;
-          saveSubPrefs();
+        const shiftOffset = (delta) => {
+          subOffset = Number((subOffset + delta).toFixed(2));
+          saveCurrentOffset();
           lastRenderedText = null;
-          applySubOverlayStyle();
-          paintSubAt(subTime);
+          lastSnapAnchor = -1;
+          paintSubNow();
+          showToast(`Timing subtitle ${subOffset >= 0 ? '+' : ''}${subOffset.toFixed(1)}d`);
         };
-        toggleBtn?.addEventListener('click', toggleCC);
-        fsCcBtn?.addEventListener('click', toggleCC);
-
-        sliderEl?.addEventListener('input', (e) => {
-          subTime = parseFloat(e.target.value) || 0;
-          lastTickMs = performance.now();
-          paintSubAt(subTime);
+        document.getElementById('cc-m05')?.addEventListener('click', () => shiftOffset(-0.5));
+        document.getElementById('cc-p05')?.addEventListener('click', () => shiftOffset(0.5));
+        document.getElementById('cc-m2')?.addEventListener('click', () => shiftOffset(-2));
+        document.getElementById('cc-p2')?.addEventListener('click', () => shiftOffset(2));
+        document.getElementById('cc-off-rst')?.addEventListener('click', () => {
+          subOffset = 0;
+          saveCurrentOffset();
+          lastRenderedText = null;
+          lastSnapAnchor = -1;
+          paintSubNow();
+          showToast('Offset subtitle direset ke 0.0d');
         });
 
-        document.querySelectorAll('#sub-studio-box [data-sub-nudge]').forEach((b) => {
-          b.addEventListener('click', () => nudgeSub(parseFloat(b.dataset.subNudge) || 0));
+        document.getElementById('cc-more-sync')?.addEventListener('click', () => {
+          ccSyncExtra?.classList.toggle('hidden');
+          lastSnapAnchor = -1;
+          paintSubNow();
         });
 
-        document.getElementById('btn-sub-jump')?.addEventListener('click', () => {
-          const raw = String(document.getElementById('inp-sub-jump')?.value || '').trim();
+        ccSlider?.addEventListener('input', (e) => {
+          const v = parseFloat(e.target.value) || 0;
+          if (syncMode === 'auto' || syncMode === 'native') {
+            subOffset = v - getVideoTimeNow();
+            saveCurrentOffset();
+          } else {
+            setManualVideoTime(v);
+          }
+          lastSnapAnchor = -1;
+          paintSubNow();
+        });
+
+        document.getElementById('cc-jump-go')?.addEventListener('click', () => {
+          const raw = String(document.getElementById('cc-jump-inp')?.value || '').trim();
           if (!raw) return;
-          const parts = raw.split(':').map((x) => parseInt(x, 10));
-          let sec = NaN;
-          if (parts.length === 3 && parts.every(Number.isFinite)) sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
-          else if (parts.length === 2 && parts.every(Number.isFinite)) sec = parts[0] * 60 + parts[1];
-          else if (parts.length === 1 && Number.isFinite(parts[0])) sec = parts[0] * 60;
-          if (!Number.isFinite(sec)) { showToast('Format waktu: mm:ss (mis. 12:30)'); return; }
-          subTime = Math.max(0, sec);
-          subRunning = true;
-          lastTickMs = performance.now();
-          syncPlayButtonUI();
-          paintSubAt(subTime);
-          showToast(`Subtitle lompat ke ${formatDuration(subTime)}`);
+          const p = raw.split(':').map((x) => parseInt(x, 10));
+          let s = NaN;
+          if (p.length === 3 && p.every(Number.isFinite)) s = p[0] * 3600 + p[1] * 60 + p[2];
+          else if (p.length === 2 && p.every(Number.isFinite)) s = p[0] * 60 + p[1];
+          else if (p.length === 1 && Number.isFinite(p[0])) s = p[0] * 60;
+          if (!Number.isFinite(s)) return;
+          if (syncMode === 'auto' || syncMode === 'native') {
+            subOffset = s - getVideoTimeNow();
+            saveCurrentOffset();
+            paintSubNow();
+          } else {
+            subOffset = 0;
+            saveCurrentOffset();
+            setManualVideoTime(s, true);
+          }
+          showToast(`Subtitle pas di ${formatDuration(s)}`);
         });
 
-        document.getElementById('btn-sub-size')?.addEventListener('click', () => {
-          const order = ['sm', 'md', 'lg'];
-          subPrefs.size = order[(order.indexOf(subPrefs.size) + 1) % order.length];
-          saveSubPrefs();
-          lastRenderedText = null;
-          paintSubAt(subTime);
-          showToast(`Ukuran subtitle: ${subPrefs.size === 'sm' ? 'Kecil' : subPrefs.size === 'lg' ? 'Besar' : 'Sedang'}`);
+        document.getElementById('cc-sz')?.addEventListener('click', () => {
+          const o = ['sm', 'md', 'lg'];
+          subPrefs.size = o[(o.indexOf(subPrefs.size) + 1) % o.length];
+          saveSubPrefs(); lastRenderedText = null; paintSubNow();
         });
-
-        document.getElementById('btn-sub-pos')?.addEventListener('click', () => {
-          const order = ['low', 'mid', 'top'];
-          subPrefs.pos = order[(order.indexOf(subPrefs.pos) + 1) % order.length];
-          saveSubPrefs();
-          applySubOverlayStyle();
-          showToast(`Posisi subtitle: ${subPrefs.pos === 'low' ? 'Bawah' : subPrefs.pos === 'top' ? 'Atas' : 'Agak Atas'}`);
+        document.getElementById('cc-pos')?.addEventListener('click', () => {
+          const o = ['low', 'mid', 'top'];
+          subPrefs.pos = o[(o.indexOf(subPrefs.pos) + 1) % o.length];
+          saveSubPrefs(); applyOverlayPos();
         });
-
-        document.getElementById('btn-sub-col')?.addEventListener('click', () => {
+        document.getElementById('cc-col')?.addEventListener('click', () => {
           subPrefs.col = subPrefs.col === 'yellow' ? 'white' : 'yellow';
-          saveSubPrefs();
-          lastRenderedText = null;
-          paintSubAt(subTime);
-          showToast(`Warna subtitle: ${subPrefs.col === 'yellow' ? 'Kuning Bioskop' : 'Putih'}`);
+          saveSubPrefs(); lastRenderedText = null; paintSubNow();
         });
-
         document.getElementById('inp-sub-upload')?.addEventListener('change', (e) => {
           const file = e.target.files?.[0];
           if (!file) return;
           const reader = new FileReader();
           reader.onload = () => {
-            const cues = parseSubtitleText(String(reader.result || ''));
-            subPrefs.on = true;
-            saveSubPrefs();
-            applySubOverlayStyle();
-            setLoadedCues(cues, file.name);
-            showToast(cues.length ? `Subtitle "${file.name}" dimuat (${cues.length} baris)!` : 'File subtitle tidak terbaca (.SRT/.VTT).');
+            const parsed = parseSubtitleText(String(reader.result || ''));
+            if (!parsed.length) { showToast('File .SRT/.VTT tidak terbaca.'); return; }
+            const customTr = { id: `local_${Date.now()}`, label: `📄 ${file.name.slice(0, 22)}`, short: 'FILE', lang: 'ind', localCues: parsed, autoTranslate: false };
+            tracks.unshift(customTr);
+            selectAndLoadTrack(customTr, true);
+            ccPop?.classList.add('hidden');
+            ccBtn?.classList.remove('is-open');
           };
           reader.readAsText(file);
         });
 
-        selTrackEl?.addEventListener('change', (e) => {
-          const tr = fetchedSubTracks[parseInt(e.target.value, 10)];
-          if (!tr) return;
-          if (dlDirectEl) dlDirectEl.href = tr.url;
-          loadTrackFromUrl(tr.url, tr.label);
-        });
+        applyOverlayPos();
+        updateOffsetUI();
+        updatePlayUI();
+        renderTrackMenu();
 
-        applySubOverlayStyle();
-        syncPlayButtonUI();
-        if (fetchedSubTracks.length) {
-          loadTrackFromUrl(fetchedSubTracks[0].url, fetchedSubTracks[0].label);
-        } else if (data.subtitle_url) {
-          loadTrackFromUrl(data.subtitle_url, 'Subtitle Episode');
-        }
+        // Background auto-discovery subtitle Indonesia
+        (async () => {
+          let imdb = detectedImdb;
+          if (!imdb && (isXyurei || w.kind === 'anime')) {
+            imdb = await resolveImdbIdByTitle(seriesTitle, w.kind === 'movie' ? 'movie' : 'tv');
+          }
+          if (state.route !== 'watch') return;
+
+          const found = imdb
+            ? await fetchSubtitleTracks(imdb, w.kind === 'movie' ? 'movie' : 'tv', parsedSeason, parsedEp)
+            : [];
+          if (state.route !== 'watch') return;
+
+          if (data.subtitle_url && !found.some((t) => t.url === data.subtitle_url)) {
+            found.unshift({ id: 'ep_sub', label: '🇮🇩 Sub Indo (Bawaan)', short: 'ID', lang: 'ind', url: data.subtitle_url, autoTranslate: false });
+          }
+
+          tracks = found;
+          renderTrackMenu();
+
+          if (tracks.length) {
+            const bestIndo = tracks.find((t) => t.lang === 'ind') || tracks[0];
+            if (subPrefs.on) {
+              await selectAndLoadTrack(bestIndo, false);
+            } else {
+              if (ccStatus) ccStatus.textContent = `${tracks.length} tersedia`;
+            }
+          } else {
+            if (ccStatus) ccStatus.textContent = 'Upload .SRT';
+          }
+        })();
       })();
 
       document.getElementById('w-back').addEventListener('click', () => openDetail(w.kind, w.seriesKey, seriesTitle));
