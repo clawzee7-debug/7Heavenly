@@ -1992,6 +1992,7 @@
       else if (route === 'search') renderSearchPage(opts.query ?? state.searchQuery);
       else if (route === 'favorites') renderFavoritesPage();
       else if (route === 'history') renderHistoryPage();
+      else if (route === 'settings') renderSettingsPage();
       else if (route === 'profile') renderProfilePage();
       else if (route === 'detail') renderDetailPage();
       else if (route === 'watch') renderWatchPage();
@@ -4890,6 +4891,52 @@
     document.getElementById('btn-clr-hist')?.addEventListener('click', () => { saveJSON(KEYS.history, []); renderHistoryPage(); showToast('Riwayat dihapus.'); });
   }
 
+  function renderThemeSettings() {
+    return `            <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Tema Tampilan Web</span>
+                <span class="text-[11px] text-[#A6A0B8]">Langsung berubah</span>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                ${[
+                  { id: 'purple', name: 'Royal Purple', dot: '#7C3AED' },
+                  { id: 'crimson', name: 'Crimson Blood', dot: '#E11D48' },
+                  { id: 'emerald', name: 'Cyber Emerald', dot: '#10B981' },
+                  { id: 'gold', name: 'Midnight Gold', dot: '#D97706' },
+                  { id: 'amoled', name: 'AMOLED Black', dot: '#18181B' },
+                ].map((th) => {
+                  const activeTh = loadJSON(KEYS.theme, 'purple') === th.id;
+                  return `<button type="button" data-set-theme="${th.id}" class="px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-2 ${activeTh ? 'border-white text-white bg-white/10' : 'border-white/10 text-[#A6A0B8] bg-[#0B0A0F]'}"><span class="w-3 h-3 rounded-full border border-white/25" style="background-color:${th.dot}"></span><span>${th.name}</span></button>`;
+                }).join('')}
+              </div>
+            </div>`;
+  }
+
+  function bindThemeSettings(root, render) {
+    root.querySelectorAll('[data-set-theme]').forEach((button) => {
+      button.onclick = () => {
+        const theme = button.dataset.setTheme;
+        applySavedTheme(theme);
+        showToast(`Tema ${button.textContent.trim()} aktif!`);
+        render();
+        root.querySelector(`[data-set-theme="${theme}"]`)?.focus();
+      };
+    });
+  }
+
+  function renderSettingsPage() {
+    const root = document.getElementById('app-content');
+    root.innerHTML = `<section class="panel-box p-5 max-w-3xl mx-auto">
+      <h1 class="text-2xl font-bold">Pengaturan</h1>
+      ${renderThemeSettings()}
+      <label class="mt-5 flex items-center gap-2"><input id="settings-low-data" type="checkbox" ${loadJSON(KEYS.lowData, false) ? 'checked' : ''}> Mode Hemat Data</label>
+      <button type="button" id="settings-profile" class="btn-secondary mt-5">Profil &amp; Akun</button>
+    </section>`;
+    bindThemeSettings(root, renderSettingsPage);
+    root.querySelector('#settings-low-data').onchange = (event) => applyLowDataMode(event.target.checked);
+    root.querySelector('#settings-profile').onclick = () => navigate('profile');
+  }
+
   function renderProfilePage() {
     const root = document.getElementById('app-content');
     const user = getSession();
@@ -5044,24 +5091,7 @@
               <button type="button" id="go-lb" class="btn-secondary !text-xs">Top XP</button>
             </div>
 
-            <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
-              <div class="flex items-center justify-between">
-                <span class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Tema Tampilan Web</span>
-                <span class="text-[11px] text-[#A6A0B8]">Langsung berubah</span>
-              </div>
-              <div class="flex flex-wrap gap-2">
-                ${[
-                  { id: 'purple', name: 'Royal Purple', dot: '#7C3AED' },
-                  { id: 'crimson', name: 'Crimson Blood', dot: '#E11D48' },
-                  { id: 'emerald', name: 'Cyber Emerald', dot: '#10B981' },
-                  { id: 'gold', name: 'Midnight Gold', dot: '#D97706' },
-                  { id: 'amoled', name: 'AMOLED Black', dot: '#18181B' },
-                ].map((th) => {
-                  const activeTh = loadJSON(KEYS.theme, 'purple') === th.id;
-                  return `<button type="button" data-set-theme="${th.id}" class="px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-2 ${activeTh ? 'border-white text-white bg-white/10' : 'border-white/10 text-[#A6A0B8] bg-[#0B0A0F]'}"><span class="w-3 h-3 rounded-full border border-white/25" style="background-color:${th.dot}"></span><span>${th.name}</span></button>`;
-                }).join('')}
-              </div>
-            </div>
+            ${renderThemeSettings()}
 
             <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
               <div class="flex items-center justify-between">
@@ -5336,13 +5366,7 @@
       });
     });
 
-    root.querySelectorAll('[data-set-theme]').forEach((b) => {
-      b.addEventListener('click', () => {
-        applySavedTheme(b.dataset.setTheme);
-        showToast(`Tema ${b.textContent.trim()} aktif!`);
-        renderProfilePage();
-      });
-    });
+    bindThemeSettings(root, renderProfilePage);
 
     root.querySelectorAll('[data-equip-badge]').forEach((b) => {
       b.addEventListener('click', () => {
