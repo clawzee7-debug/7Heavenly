@@ -6,6 +6,307 @@
 (() => {
   'use strict';
 
+  // Inject dynamic theme, Danmaku & Spoiler Shield styles
+  (() => {
+    if (document.getElementById('7h-pro-styles')) return;
+    const st = document.createElement('style');
+    st.id = '7h-pro-styles';
+    st.textContent = `
+      :root { --7h-accent: #7C3AED; --7h-bg: #09080D; --7h-card: #13111C; --7h-ambient-rgb: 124, 58, 237; }
+      body { background-color: var(--7h-bg); }
+      .panel-box { border-color: rgba(255,255,255,0.065) !important; box-shadow: 0 8px 30px -12px rgba(0,0,0,0.65); }
+      body.theme-crimson { --7h-accent: #E11D48; --7h-bg: #0D0709; --7h-card: #190D12; }
+      body.theme-emerald { --7h-accent: #10B981; --7h-bg: #070D0B; --7h-card: #0E1915; }
+      body.theme-gold { --7h-accent: #D97706; --7h-bg: #0D0B07; --7h-card: #19150E; }
+      body.theme-amoled { --7h-accent: #8B5CF6; --7h-bg: #000000; --7h-card: #09090D; }
+      body.theme-crimson, body.theme-emerald, body.theme-gold, body.theme-amoled { background-color: var(--7h-bg) !important; }
+      body.theme-crimson .panel-box, body.theme-emerald .panel-box, body.theme-gold .panel-box, body.theme-amoled .panel-box { background-color: var(--7h-card) !important; }
+      body.theme-crimson .btn-primary, body.theme-emerald .btn-primary, body.theme-gold .btn-primary { background-color: var(--7h-accent) !important; }
+      .spoiler-blur { filter: blur(5px); user-select: none; cursor: pointer; transition: filter 0.2s ease; }
+      .spoiler-blur.is-revealed { filter: none; user-select: auto; cursor: default; }
+      @keyframes danmakuSlide {
+        0% { transform: translateX(100%); }
+        100% { transform: translateX(-120%); }
+      }
+      .danmaku-item {
+        position: absolute;
+        white-space: nowrap;
+        right: 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: rgba(255,255,255,0.9);
+        text-shadow: 0 1px 4px rgba(0,0,0,0.95);
+        pointer-events: none;
+        animation: danmakuSlide 9s linear forwards;
+      }
+      .watch-aspect.zoom-fill iframe, .watch-aspect.zoom-fill video {
+        transform: scale(1.16);
+        transform-origin: center center;
+      }
+
+      /* === DISCORD-STYLE ANIMATED AVATAR FRAMES === */
+      @keyframes spinRingSlow { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+      @keyframes pulseNeon { 0%, 100% { box-shadow: 0 0 8px #06B6D4, 0 0 18px rgba(6,182,212,0.55); } 50% { box-shadow: 0 0 14px #38BDF8, 0 0 28px rgba(56,189,248,0.85); } }
+      @keyframes flameFlicker { 0%, 100% { box-shadow: 0 0 10px #F59E0B, 0 0 22px rgba(239,68,68,0.65); } 50% { box-shadow: 0 0 16px #FBBF24, 0 0 30px rgba(245,158,11,0.9); } }
+      @keyframes sakuraGlow { 0%, 100% { box-shadow: 0 0 10px #F472B6, 0 0 20px rgba(244,114,182,0.55); } 50% { box-shadow: 0 0 15px #FB7185, 0 0 26px rgba(251,113,133,0.85); } }
+
+      .av-frame-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px; padding: 3px; }
+      .av-frame-wrap.is-square { border-radius: 1.15rem; }
+      .av-frame-vortex::before {
+        content: ''; position: absolute; inset: -2px; border-radius: inherit;
+        background: conic-gradient(from 0deg, #7C3AED, #EC4899, #38BDF8, #A855F7, #7C3AED);
+        animation: spinRingSlow 3.2s linear infinite; z-index: 0;
+      }
+      .av-frame-flame { animation: flameFlicker 2.2s ease-in-out infinite; background: linear-gradient(135deg, #F59E0B, #EF4444, #FBBF24); }
+      .av-frame-neon { animation: pulseNeon 2s ease-in-out infinite; background: linear-gradient(135deg, #06B6D4, #3B82F6, #22D3EE); }
+      .av-frame-sakura { animation: sakuraGlow 2.6s ease-in-out infinite; background: linear-gradient(135deg, #F472B6, #FDA4AF, #E879F9); }
+      .av-frame-cyber::before {
+        content: ''; position: absolute; inset: -2px; border-radius: inherit;
+        background: conic-gradient(from 90deg, #10B981, #06B6D4, #10B981, transparent, #10B981);
+        animation: spinRingSlow 2.4s linear infinite; z-index: 0;
+      }
+      .av-frame-inner { position: relative; z-index: 1; border-radius: inherit; overflow: hidden; }
+
+      /* === CUSTOM GLOWING & GRADIENT USERNAMES === */
+      @keyframes auroraText { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+      .uname-aurora {
+        background: linear-gradient(90deg, #C084FC, #38BDF8, #F472B6, #FBBF24, #C084FC);
+        background-size: 250% auto;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent !important;
+        animation: auroraText 4s linear infinite;
+        font-weight: 800;
+      }
+      .uname-glow-purple { color: #E9D5FF !important; text-shadow: 0 0 8px rgba(168,85,247,0.85), 0 0 18px rgba(124,58,237,0.65); }
+      .uname-glow-gold { color: #FDE68A !important; text-shadow: 0 0 8px rgba(245,158,11,0.85), 0 0 18px rgba(217,119,6,0.65); }
+      .uname-glow-crimson { color: #FECDD3 !important; text-shadow: 0 0 8px rgba(244,63,94,0.85), 0 0 18px rgba(225,29,72,0.65); }
+      .uname-glow-cyan { color: #CFFAFE !important; text-shadow: 0 0 8px rgba(6,182,212,0.85), 0 0 18px rgba(14,165,233,0.65); }
+
+      /* === GLOSSY ROLE PILL SWEEP & LIQUID XP BAR === */
+      @keyframes glossySweep { 0% { transform: translateX(-140%) skewX(-20deg); } 100% { transform: translateX(260%) skewX(-20deg); } }
+      .role-pill-gloss { position: relative; overflow: hidden; }
+      .role-pill-gloss::after {
+        content: ''; position: absolute; top: 0; bottom: 0; width: 40%;
+        background: linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent);
+        animation: glossySweep 3.4s ease-in-out infinite;
+      }
+      @keyframes liquidFlow { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+      .xp-liquid-bar {
+        background-image: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.35) 50%, rgba(255,255,255,0) 100%);
+        background-size: 200% 100%;
+        animation: liquidFlow 2.2s linear infinite;
+      }
+
+      /* === BANNER PARTICLES === */
+      @keyframes floatSparkle {
+        0% { transform: translateY(18px) scale(0.7); opacity: 0; }
+        35% { opacity: 0.9; }
+        100% { transform: translateY(-48px) scale(1.15); opacity: 0; }
+      }
+      .banner-sparkle {
+        position: absolute; width: 5px; height: 5px; border-radius: 9999px;
+        pointer-events: none; animation: floatSparkle 3.6s ease-in-out infinite;
+      }
+
+      /* === TACTILE SPRING PRESS, CARD SHEEN & HERO KEN BURNS === */
+      .poster-card, .landscape-card, .cat-tile, .action-pill, .ep-btn {
+        transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.22s ease !important;
+      }
+      .poster-card:active, .landscape-card:active, .cat-tile:active, .action-pill:active, .ep-btn:active {
+        transform: scale(0.95) !important;
+      }
+      .poster-card::after {
+        content: ''; position: absolute; inset: 0; pointer-events: none;
+        background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,0.12) 50%, transparent 65%);
+        transform: translateX(-120%); transition: transform 0.55s ease;
+      }
+      .poster-card:hover::after { transform: translateX(120%); }
+
+      @keyframes kenBurnsSlow { 0% { transform: scale(1.03); } 100% { transform: scale(1.13); } }
+      .hero-ken-burns { animation: kenBurnsSlow 14s ease-in-out infinite alternate; }
+      @keyframes staggerRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+      .hero-stagger-1 { animation: staggerRise 0.38s ease both; }
+      .hero-stagger-2 { animation: staggerRise 0.45s 0.06s ease both; }
+      .hero-stagger-3 { animation: staggerRise 0.5s 0.12s ease both; }
+      .hero-stagger-4 { animation: staggerRise 0.55s 0.18s ease both; }
+
+      /* === AMBIENT CINEMA GLOW & FLOATING REACTION / CELEBRATION === */
+      .ambient-cinema-glow {
+        box-shadow: 0 12px 48px -8px rgba(124, 58, 237, 0.42), 0 0 24px rgba(168, 85, 247, 0.22);
+      }
+      @keyframes emojiBurstUp {
+        0% { opacity: 1; transform: translateY(0) scale(0.8); }
+        100% { opacity: 0; transform: translateY(-64px) scale(1.45); }
+      }
+      .floating-burst {
+        position: fixed; z-index: 9999; pointer-events: none; font-size: 20px;
+        animation: emojiBurstUp 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      .modal-card, .auth-card {
+        transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.22s ease !important;
+      }
+
+      /* === BLUR-UP IMAGE TRANSITION === */
+      .blur-up-img {
+        filter: blur(8px);
+        opacity: 0.45;
+        transition: filter 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s ease;
+      }
+      .blur-up-img.is-loaded {
+        filter: blur(0);
+        opacity: 1;
+      }
+
+      /* === ADAPTIVE AMBIENT COLOR GLOW === */
+      .ambient-cinema-glow {
+        box-shadow: 0 14px 52px -8px rgba(var(--7h-ambient-rgb), 0.48), 0 0 26px rgba(var(--7h-ambient-rgb), 0.22) !important;
+        transition: box-shadow 0.55s ease;
+      }
+      .det-ambient-hero {
+        box-shadow: 0 16px 52px -14px rgba(var(--7h-ambient-rgb), 0.38);
+        border-color: rgba(var(--7h-ambient-rgb), 0.28) !important;
+        transition: box-shadow 0.55s ease, border-color 0.55s ease;
+      }
+
+      /* === MOBILE BOTTOM SHEET ENGINE === */
+      #7h-sheet-backdrop {
+        position: fixed; inset: 0; z-index: 9990;
+        background: rgba(5, 4, 10, 0.72); backdrop-filter: blur(6px);
+        opacity: 0; pointer-events: none; transition: opacity 0.22s ease;
+        display: flex; align-items: flex-end; justify-content: center;
+      }
+      #7h-sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+      #7h-sheet-panel {
+        width: 100%; max-width: 520px; max-height: 82vh; overflow-y: auto;
+        background: #13111C; border: 1px solid rgba(255,255,255,0.1);
+        border-bottom: 0; border-radius: 1.35rem 1.35rem 0 0;
+        padding: 10px 18px 24px;
+        transform: translateY(100%);
+        transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+        box-shadow: 0 -16px 48px rgba(0,0,0,0.75);
+      }
+      #7h-sheet-backdrop.open #7h-sheet-panel { transform: translateY(0); }
+      @media (min-width: 640px) {
+        #7h-sheet-backdrop { align-items: center; padding: 16px; }
+        #7h-sheet-panel { border-bottom: 1px solid rgba(255,255,255,0.1); border-radius: 1.25rem; transform: translateY(18px) scale(0.97); }
+        #7h-sheet-backdrop.open #7h-sheet-panel { transform: translateY(0) scale(1); }
+      }
+      @media (max-width: 639px) {
+        #auth-modal.open, #install-modal.open { align-items: flex-end !important; padding: 0 !important; }
+        #auth-modal .auth-card, #install-modal .modal-card { border-radius: 1.35rem 1.35rem 0 0 !important; width: 100% !important; max-width: 100% !important; }
+      }
+
+      /* === FLOATING MINI-PLAYER (IN-APP PiP) === */
+      #7h-mini-player {
+        position: fixed; right: 14px; bottom: 76px; z-index: 9500;
+        width: min(310px, calc(100vw - 28px));
+        background: #13111C; border: 1px solid rgba(167, 139, 250, 0.42);
+        border-radius: 14px; overflow: hidden;
+        box-shadow: 0 18px 46px rgba(0,0,0,0.85), 0 0 24px rgba(var(--7h-ambient-rgb), 0.3);
+        animation: staggerRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      @media (min-width: 1024px) {
+        #7h-mini-player { bottom: 20px; right: 20px; width: 340px; }
+      }
+
+      /* === QUICK QUEUE (+) BUTTON ON POSTER CARDS === */
+      .card-q-btn {
+        position: absolute; bottom: 8px; left: 8px; z-index: 6;
+        width: 26px; height: 26px; border-radius: 9999px;
+        background: rgba(9, 8, 13, 0.82); backdrop-filter: blur(4px);
+        border: 1px solid rgba(255,255,255,0.18);
+        color: #EEEEEE; font-size: 14px; font-weight: 700; line-height: 1;
+        display: inline-flex; align-items: center; justify-content: center;
+        transition: transform 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+      }
+      .card-q-btn:hover { background: #7C3AED; border-color: #C4B5FD; transform: scale(1.08); }
+      .card-q-btn.is-queued { background: #7C3AED; border-color: #DDD6FE; color: #FFFFFF; }
+
+      /* === CINEMA COLOR GRADING PRESETS (WORKS ON IFRAME & VIDEO) === */
+      .watch-aspect.cg-vivid iframe, .watch-aspect.cg-vivid video { filter: saturate(1.28) contrast(1.08); }
+      .watch-aspect.cg-hdr iframe, .watch-aspect.cg-hdr video { filter: contrast(1.16) saturate(1.14) brightness(1.04); }
+      .watch-aspect.cg-warm iframe, .watch-aspect.cg-warm video { filter: sepia(0.24) saturate(1.08) brightness(0.92); }
+      .watch-aspect.cg-bright iframe, .watch-aspect.cg-bright video { filter: brightness(1.24) contrast(1.06); }
+
+      /* === LOW-DATA / BATTERY SAVER MODE === */
+      body.low-data-mode *, body.low-data-mode *::before, body.low-data-mode *::after {
+        animation: none !important;
+        backdrop-filter: none !important;
+      }
+      body.low-data-mode .banner-sparkle, body.low-data-mode #danmaku-layer { display: none !important; }
+      body.low-data-mode .ambient-cinema-glow, body.low-data-mode .det-ambient-hero { box-shadow: none !important; }
+
+      /* === DRAGGABLE MINI-PLAYER HANDLE === */
+      #7h-mini-player { touch-action: none; user-select: none; transition: left 0.25s cubic-bezier(0.22,1,0.36,1), top 0.25s cubic-bezier(0.22,1,0.36,1); }
+      #7h-mini-player.is-dragging { transition: none !important; opacity: 0.94; transform: scale(1.02); }
+      .mini-drag-bar { cursor: grab; }
+      .mini-drag-bar:active { cursor: grabbing; }
+
+      /* === COMMAND PALETTE (SPOTLIGHT) === */
+      #7h-cmd-backdrop {
+        position: fixed; inset: 0; z-index: 9995;
+        background: rgba(5, 4, 10, 0.78); backdrop-filter: blur(8px);
+        display: flex; align-items: flex-start; justify-content: center;
+        padding: 10vh 14px 20px;
+        opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+      }
+      #7h-cmd-backdrop.open { opacity: 1; pointer-events: auto; }
+      #7h-cmd-box {
+        width: 100%; max-width: 540px; background: #13111C;
+        border: 1px solid rgba(167,139,250,0.32); border-radius: 18px;
+        box-shadow: 0 24px 64px rgba(0,0,0,0.85), 0 0 36px rgba(var(--7h-ambient-rgb),0.22);
+        overflow: hidden; transform: translateY(-12px) scale(0.97);
+        transition: transform 0.24s cubic-bezier(0.22,1,0.36,1);
+      }
+      #7h-cmd-backdrop.open #7h-cmd-box { transform: translateY(0) scale(1); }
+
+      /* === FLOATING SCROLL-TO-TOP & COMMAND TRIGGER (COLLISION-FREE) === */
+      #7h-fab-cluster {
+        position: fixed; right: 14px; bottom: calc(78px + env(safe-area-inset-bottom, 0px)); z-index: 8800;
+        display: flex; flex-direction: column; gap: 8px;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+      }
+      @media (min-width: 1024px) {
+        #7h-fab-cluster { right: 20px; bottom: 20px; }
+      }
+      body.mini-player-active #7h-fab-cluster, body.watch-mode #7h-fab-cluster {
+        opacity: 0; pointer-events: none; transform: translateY(12px);
+      }
+      .poster-card[role="link"] { cursor: pointer; text-align: left; }
+      .poster-card[role="link"]:focus-visible { outline: 2px solid #A78BFA; outline-offset: 2px; }
+      .fab-pill {
+        width: 40px; height: 40px; border-radius: 9999px;
+        background: rgba(19, 17, 28, 0.92); backdrop-filter: blur(8px);
+        border: 1px solid rgba(255,255,255,0.14); color: #E9D5FF;
+        display: inline-flex; align-items: center; justify-content: center;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+        transition: transform 0.2s ease, opacity 0.2s ease, border-color 0.2s ease;
+      }
+      .fab-pill:hover { border-color: rgba(167,139,250,0.65); transform: translateY(-2px); }
+      .fab-pill:active { transform: scale(0.92); }
+      #7h-scroll-top-btn.is-hidden { opacity: 0; pointer-events: none; transform: translateY(10px); }
+
+      /* === UNREAD NOTIFICATION DOT === */
+      .notif-unread-dot {
+        position: absolute; top: 4px; right: 4px; width: 8px; height: 8px;
+        border-radius: 9999px; background: #F43F5E;
+        box-shadow: 0 0 8px rgba(244, 63, 94, 0.9);
+      }
+
+      /* === DOUBLE-TAP SEEK RIPPLE === */
+      @keyframes seekFlash { 0% { opacity: 0; transform: scale(0.75); } 25% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.18); } }
+      .seek-ripple-badge {
+        position: absolute; top: 50%; transform: translateY(-50%);
+        padding: 10px 16px; border-radius: 9999px;
+        background: rgba(9, 8, 13, 0.78); border: 1px solid rgba(167,139,250,0.5);
+        color: #FFFFFF; font-size: 13px; font-weight: 700; pointer-events: none; z-index: 25;
+        animation: seekFlash 0.65s ease forwards;
+      }
+    `;
+    document.head.appendChild(st);
+  })();
+
   // ==================== 0. KONFIGURASI FIREBASE ====================
   const FIREBASE_CONFIG = {
     apiKey: 'AIzaSyBZ1X9qTqj1R_3RBxPUNUusgEsNTCBW-_o',
@@ -57,6 +358,7 @@
           favorites: getFavorites(),
           history: getHistory(),
           playlists: getPlaylists(),
+          queue: getWatchQueue(),
           updatedAt: Date.now(),
         }, { merge: true }),
         4000
@@ -94,6 +396,7 @@
         if (Array.isArray(d.favorites)) saveJSON(KEYS.favorites, d.favorites);
         if (Array.isArray(d.history)) saveJSON(KEYS.history, d.history);
         if (Array.isArray(d.playlists)) saveJSON(KEYS.playlists, d.playlists);
+        if (Array.isArray(d.queue)) saveJSON(KEYS.queue, d.queue);
         renderTopProfile();
       } else {
         syncUserToCloud();
@@ -143,6 +446,45 @@
     },
   };
 
+  const IDLIX_STREAM_CONFIG = {
+    defaultBaseUrl: 'https://yahosting.py-ynz.my.id',
+    timeoutMs: 11000,
+    getBaseUrl() {
+      const saved = String(loadJSON('7h_v3_idlix_backend', '') || '').trim().replace(/\/+$/, '');
+      return saved || this.defaultBaseUrl;
+    },
+    getApiKey() {
+      return String(loadJSON('7h_v3_idlix_key', '') || '').trim();
+    },
+  };
+
+  async function fetchIdlixCleanStream({ title, kind = 'movie', season = 1, episode = 1 }) {
+    const base = IDLIX_STREAM_CONFIG.getBaseUrl();
+    if (!base || !title) return null;
+    const key = IDLIX_STREAM_CONFIG.getApiKey();
+    const qs = new URLSearchParams({
+      title: String(title).trim(),
+      kind: kind === 'tv' ? 'tv' : 'movie',
+      season: String(season || 1),
+      episode: String(episode || 1),
+    });
+    if (key) qs.set('key', key);
+    const cacheKey = `idlix:${base}:${qs.toString()}`;
+    if (apiCache.has(cacheKey)) return apiCache.get(cacheKey);
+    try {
+      const res = await fetchJsonWithTimeout(
+        `${base}/api/idlix/stream?${qs.toString()}`,
+        IDLIX_STREAM_CONFIG.timeoutMs,
+        'IDLIX stream error'
+      );
+      if (res && res.m3u8_url) {
+        apiCache.set(cacheKey, res);
+        return res;
+      }
+    } catch {}
+    return null;
+  }
+
 
   const MOVIE_GENRES = [
     { id: 0, name: 'Semua' },
@@ -185,40 +527,88 @@
 
   const ALL_GENRES = ['Action', 'Adventure', 'Fantasy', 'Cultivation', 'Supernatural', 'Drama', 'Sci-Fi'];
   const apiCache = new Map();
+  const SWR_KEY = '7h_v3_swr_cache';
+  const SWR_TTL_MS = 15 * 60 * 1000;
 
-  async function apiGet(path) {
-    if (apiCache.has(path)) return apiCache.get(path);
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), API_CONFIG.timeoutMs);
+  function readSwrCache(cacheKey) {
     try {
-      const res = await fetch(`${API_CONFIG.baseUrl}${path}`, { signal: ctrl.signal });
+      const store = JSON.parse(localStorage.getItem(SWR_KEY) || '{}');
+      const entry = store[cacheKey];
+      if (!entry || !entry.data) return null;
+      return entry;
+    } catch { return null; }
+  }
+
+  function writeSwrCache(cacheKey, data) {
+    try {
+      const store = JSON.parse(localStorage.getItem(SWR_KEY) || '{}');
+      store[cacheKey] = { ts: Date.now(), data };
+      const keys = Object.keys(store);
+      if (keys.length > 24) {
+        keys.sort((a, b) => (store[a]?.ts || 0) - (store[b]?.ts || 0));
+        keys.slice(0, keys.length - 24).forEach((k) => delete store[k]);
+      }
+      localStorage.setItem(SWR_KEY, JSON.stringify(store));
+    } catch {}
+  }
+
+  async function fetchJsonWithTimeout(url, timeoutMs, errLabel) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      if (json && json.status === false) throw new Error(json.message || 'API error');
-      const data = json.result ?? json;
-      apiCache.set(path, data);
-      return data;
+      if (json && json.status === false) throw new Error(json.message || errLabel);
+      return json.result ?? json;
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async function movieGet(path) {
-    const cacheKey = `movie:${path}`;
-    if (apiCache.has(cacheKey)) return apiCache.get(cacheKey);
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), MOVIE_API_CONFIG.timeoutMs);
-    try {
-      const res = await fetch(`${MOVIE_API_CONFIG.baseUrl}${path}`, { signal: ctrl.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      if (json && json.status === false) throw new Error(json.message || 'Movie API error');
-      const data = json.result ?? json;
-      apiCache.set(cacheKey, data);
-      return data;
-    } finally {
-      clearTimeout(timer);
+  async function apiGet(path, opts = {}) {
+    if (apiCache.has(path) && !opts.force) return apiCache.get(path);
+    const swrEntry = opts.swr ? readSwrCache(`api:${path}`) : null;
+    if (swrEntry && !opts.force) {
+      apiCache.set(path, swrEntry.data);
+      if (Date.now() - swrEntry.ts > 60000) {
+        fetchJsonWithTimeout(`${API_CONFIG.baseUrl}${path}`, API_CONFIG.timeoutMs, 'API error')
+          .then((fresh) => {
+            apiCache.set(path, fresh);
+            writeSwrCache(`api:${path}`, fresh);
+            if (typeof opts.onFresh === 'function') opts.onFresh(fresh);
+          })
+          .catch(() => {});
+      }
+      return swrEntry.data;
     }
+    const data = await fetchJsonWithTimeout(`${API_CONFIG.baseUrl}${path}`, API_CONFIG.timeoutMs, 'API error');
+    apiCache.set(path, data);
+    if (opts.swr) writeSwrCache(`api:${path}`, data);
+    return data;
+  }
+
+  async function movieGet(path, opts = {}) {
+    const cacheKey = `movie:${path}`;
+    if (apiCache.has(cacheKey) && !opts.force) return apiCache.get(cacheKey);
+    const swrEntry = opts.swr ? readSwrCache(cacheKey) : null;
+    if (swrEntry && !opts.force) {
+      apiCache.set(cacheKey, swrEntry.data);
+      if (Date.now() - swrEntry.ts > SWR_TTL_MS / 3) {
+        fetchJsonWithTimeout(`${MOVIE_API_CONFIG.baseUrl}${path}`, MOVIE_API_CONFIG.timeoutMs, 'Movie API error')
+          .then((fresh) => {
+            apiCache.set(cacheKey, fresh);
+            writeSwrCache(cacheKey, fresh);
+            if (typeof opts.onFresh === 'function') opts.onFresh(fresh);
+          })
+          .catch(() => {});
+      }
+      return swrEntry.data;
+    }
+    const data = await fetchJsonWithTimeout(`${MOVIE_API_CONFIG.baseUrl}${path}`, MOVIE_API_CONFIG.timeoutMs, 'Movie API error');
+    apiCache.set(cacheKey, data);
+    if (opts.swr) writeSwrCache(cacheKey, data);
+    return data;
   }
 
   // ==================== 2. STORAGE, AUTH & LEVELING ====================
@@ -232,6 +622,15 @@
     posters: '7h_v3_posters',
     playlists: '7h_v3_playlists',
     watchedEps: '7h_v3_watched_eps',
+    serverPrefs: '7h_v3_server_prefs',
+    reactions: '7h_v3_reactions',
+    streak: '7h_v3_streak',
+    searchHist: '7h_v3_search_hist',
+    theme: '7h_v3_theme',
+    pollVote: '7h_v3_poll_vote',
+    queue: '7h_v3_queue',
+    lowData: '7h_v3_low_data',
+    colorGrade: '7h_v3_color_grade',
     lastRoute: '7h_v3_last_route',
   };
 
@@ -285,6 +684,48 @@
     });
   }
 
+  const AVATAR_FRAMES = [
+    { id: 'none', name: 'Polos', cls: '', minLv: 1 },
+    { id: 'vortex', name: 'Royal Vortex', cls: 'av-frame-wrap av-frame-vortex', minLv: 1 },
+    { id: 'neon', name: 'Cyber Pulse', cls: 'av-frame-wrap av-frame-neon', minLv: 1 },
+    { id: 'sakura', name: 'Sakura Bloom', cls: 'av-frame-wrap av-frame-sakura', minLv: 2 },
+    { id: 'cyber', name: 'Emerald Matrix', cls: 'av-frame-wrap av-frame-cyber', minLv: 3 },
+    { id: 'flame', name: 'Sovereign Flame', cls: 'av-frame-wrap av-frame-flame', minLv: 4 },
+  ];
+
+  const NAME_STYLES = [
+    { id: 'default', name: 'Standar', cls: 'text-white' },
+    { id: 'aurora', name: 'Aurora Shimmer', cls: 'uname-aurora' },
+    { id: 'purple', name: 'Royal Glow', cls: 'uname-glow-purple' },
+    { id: 'gold', name: 'Sovereign Gold', cls: 'uname-glow-gold' },
+    { id: 'crimson', name: 'Crimson Neon', cls: 'uname-glow-crimson' },
+    { id: 'cyan', name: 'Cyan Electric', cls: 'uname-glow-cyan' },
+  ];
+
+  function getFrameClass(frameId, isSquare = false) {
+    const f = AVATAR_FRAMES.find((x) => x.id === frameId);
+    if (!f || !f.cls) return '';
+    return isSquare ? `${f.cls} is-square` : f.cls;
+  }
+
+  function getNameStyleClass(styleId) {
+    const s = NAME_STYLES.find((x) => x.id === styleId);
+    return s ? s.cls : 'text-white';
+  }
+
+  function spawnFloatingBurst(x, y, symbols = ['✨', '⚡', '🔥']) {
+    for (let i = 0; i < 6; i++) {
+      const el = document.createElement('span');
+      el.className = 'floating-burst';
+      el.textContent = symbols[i % symbols.length];
+      el.style.left = `${Math.max(12, Math.min(window.innerWidth - 32, x + (Math.random() * 54 - 27)))}px`;
+      el.style.top = `${Math.max(24, y - 8)}px`;
+      el.style.animationDelay = `${i * 0.04}s`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 1050);
+    }
+  }
+
   function getStats() { return loadJSON(KEYS.stats, { xp: 0, epsWatched: 0, watchedKeys: [] }); }
   function getRank(xp) {
     const level = Math.floor((xp || 0) / 100) + 1;
@@ -311,7 +752,10 @@
     renderTopProfile();
     syncUserToCloud();
     const cur = getRank(st.xp);
-    if (cur.level > prevLv) showToast(`Naik ke Level ${cur.level} (${cur.tier})!`);
+    if (cur.level > prevLv) {
+      showToast(`🎉 Naik ke Level ${cur.level} (${cur.tier})!`);
+      spawnFloatingBurst(window.innerWidth / 2, 110, ['🎉', '⚡', '👑', '✨']);
+    }
   }
 
   function getWatchedEpSet() {
@@ -365,6 +809,391 @@
     savePlaylists(list);
   }
 
+  function haptic(ms = 10) {
+    try { if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(ms); } catch {}
+  }
+
+  function applySavedTheme(themeName = null) {
+    const t = themeName || loadJSON(KEYS.theme, 'purple');
+    document.body.classList.remove('theme-crimson', 'theme-emerald', 'theme-gold', 'theme-amoled');
+    if (t && t !== 'purple') document.body.classList.add(`theme-${t}`);
+    saveJSON(KEYS.theme, t);
+  }
+
+  function applyLowDataMode(val = null) {
+    const on = val !== null ? Boolean(val) : Boolean(loadJSON(KEYS.lowData, false));
+    document.body.classList.toggle('low-data-mode', on);
+    saveJSON(KEYS.lowData, on);
+    return on;
+  }
+
+  // === ATOMIC CLOUD SOCIAL SYNC (SUBCOLLECTION COMMENTS & ATOMIC INCREMENT REACTIONS) ===
+  function safeDocId(epKey) {
+    return String(epKey || 'ep').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  }
+
+  async function pullEpisodeSocialFromCloud(epKey, onUpdate) {
+    if (!fbDb || !epKey) return;
+    const docRef = fbDb.collection('episode_social').doc(safeDocId(epKey));
+    try {
+      const [metaRes, subRes] = await Promise.allSettled([
+        withTimeout(docRef.get(), 3500),
+        withTimeout(docRef.collection('comments').orderBy('createdAt', 'desc').limit(50).get(), 3500),
+      ]);
+      let changed = false;
+      const incoming = [];
+      if (subRes.status === 'fulfilled' && subRes.value && !subRes.value.empty) {
+        subRes.value.forEach((doc) => {
+          const item = doc.data();
+          if (item && item.id) incoming.push(item);
+        });
+      }
+      if (metaRes.status === 'fulfilled' && metaRes.value && metaRes.value.exists) {
+        const d = metaRes.value.data() || {};
+        if (Array.isArray(d.comments)) d.comments.forEach((c) => { if (c && c.id) incoming.push(c); });
+        if (d.reactions && typeof d.reactions === 'object') {
+          const allR = loadJSON(KEYS.reactions, {});
+          const cur = allR[epKey] || { fire: 12, cry: 4, mind: 7, laugh: 5, userPick: '' };
+          allR[epKey] = {
+            fire: Math.max(0, 12 + (Number(d.reactions.fire) || 0)),
+            cry: Math.max(0, 4 + (Number(d.reactions.cry) || 0)),
+            mind: Math.max(0, 7 + (Number(d.reactions.mind) || 0)),
+            laugh: Math.max(0, 5 + (Number(d.reactions.laugh) || 0)),
+            userPick: cur.userPick || '',
+          };
+          saveJSON(KEYS.reactions, allR);
+          changed = true;
+        }
+      }
+      if (incoming.length) {
+        const allC = loadJSON(KEYS.comments, {});
+        const local = Array.isArray(allC[epKey]) ? allC[epKey] : [];
+        const map = new Map();
+        [...local, ...incoming].forEach((c) => { if (c && c.id) map.set(c.id, { ...(map.get(c.id) || {}), ...c }); });
+        allC[epKey] = [...map.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 60);
+        saveJSON(KEYS.comments, allC);
+        changed = true;
+      }
+      if (changed && typeof onUpdate === 'function') onUpdate();
+    } catch {}
+  }
+
+  function pushCommentToCloud(epKey, commentObj) {
+    if (!fbDb || !epKey || !commentObj || !commentObj.id) return;
+    try {
+      const docRef = fbDb.collection('episode_social').doc(safeDocId(epKey));
+      docRef.collection('comments').doc(commentObj.id).set(commentObj).catch(() => {});
+    } catch {}
+  }
+
+  function pushReactionDeltaToCloud(epKey, prevPick, nextPick) {
+    if (!fbDb || !epKey || prevPick === nextPick) return;
+    const FV = window.firebase?.firestore?.FieldValue;
+    if (!FV || typeof FV.increment !== 'function') return;
+    const patch = { updatedAt: Date.now() };
+    const reactionsPatch = {};
+    if (prevPick) reactionsPatch[prevPick] = FV.increment(-1);
+    if (nextPick) reactionsPatch[nextPick] = FV.increment(1);
+    patch.reactions = reactionsPatch;
+    try {
+      fbDb.collection('episode_social').doc(safeDocId(epKey)).set(patch, { merge: true }).catch(() => {});
+    } catch {}
+  }
+
+  // === BACKUP & RESTORE JSON ENGINE ===
+  function exportAccountBackupJSON() {
+    const payload = {
+      app: '7HEAVENLY',
+      version: '5.0',
+      exportedAt: new Date().toISOString(),
+      data: {
+        session: loadJSON(KEYS.session, null),
+        stats: loadJSON(KEYS.stats, null),
+        favorites: loadJSON(KEYS.favorites, []),
+        history: loadJSON(KEYS.history, []),
+        playlists: loadJSON(KEYS.playlists, []),
+        queue: loadJSON(KEYS.queue, []),
+        watchedEps: loadJSON(KEYS.watchedEps, []),
+        streak: loadJSON(KEYS.streak, null),
+        theme: loadJSON(KEYS.theme, 'purple'),
+      },
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `7heavenly-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast('File backup JSON berhasil diunduh!');
+  }
+
+  function importAccountBackupFile(file, onDone) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        const d = parsed && parsed.data ? parsed.data : parsed;
+        if (!d || typeof d !== 'object') throw new Error('Format JSON tidak valid.');
+        if (d.stats) saveJSON(KEYS.stats, d.stats);
+        if (Array.isArray(d.favorites)) saveJSON(KEYS.favorites, d.favorites);
+        if (Array.isArray(d.history)) saveJSON(KEYS.history, d.history);
+        if (Array.isArray(d.playlists)) saveJSON(KEYS.playlists, d.playlists);
+        if (Array.isArray(d.queue)) saveJSON(KEYS.queue, d.queue);
+        if (Array.isArray(d.watchedEps)) saveJSON(KEYS.watchedEps, d.watchedEps);
+        if (d.streak) saveJSON(KEYS.streak, d.streak);
+        if (d.theme) applySavedTheme(d.theme);
+        if (d.session && !getSession()) saveJSON(KEYS.session, d.session);
+        renderTopProfile();
+        syncUserToCloud();
+        showToast('Backup akun berhasil dipulihkan!');
+        if (typeof onDone === 'function') onDone();
+      } catch (err) {
+        showToast(err.message || 'Gagal membaca file backup.');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // === VISUAL VIP MEMBER ID CARD (CANVAS PNG GENERATOR) ===
+  function openMemberIdCardSheet(user, st, rk) {
+    openBottomSheet({
+      title: 'Kartu VIP Member 7HEAVENLY',
+      subtitle: 'Unduh gambar PNG siap pamer ke Discord, WA, atau IG',
+      html: `
+        <div class="space-y-3.5">
+          <div class="rounded-xl overflow-hidden border border-white/15 bg-[#09080D]">
+            <canvas id="vip-card-canvas" width="900" height="500" class="w-full h-auto block"></canvas>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btn-dl-vip-png" class="btn-primary flex-1 !justify-center !text-xs">⬇ Unduh PNG HD</button>
+            <button type="button" id="btn-copy-vip-txt" class="btn-secondary !text-xs">📋 Salin Teks</button>
+          </div>
+        </div>
+      `,
+      onMount: (body) => {
+        const cv = body.querySelector('#vip-card-canvas');
+        if (!cv) return;
+        const ctx = cv.getContext('2d');
+        const accent = user.accent || '#7C3AED';
+        const streak = getDailyStreak();
+
+        const drawCard = (avImg = null) => {
+          // Background gradient
+          const grad = ctx.createLinearGradient(0, 0, 900, 500);
+          grad.addColorStop(0, '#130D24');
+          grad.addColorStop(0.55, '#0B0A12');
+          grad.addColorStop(1, '#1A1030');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, 900, 500);
+
+          // Decorative ambient glow circles
+          const glow1 = ctx.createRadialGradient(780, 90, 10, 780, 90, 260);
+          glow1.addColorStop(0, `${accent}66`);
+          glow1.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = glow1;
+          ctx.fillRect(0, 0, 900, 500);
+
+          const glow2 = ctx.createRadialGradient(140, 440, 10, 140, 440, 240);
+          glow2.addColorStop(0, 'rgba(245, 158, 11, 0.22)');
+          glow2.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = glow2;
+          ctx.fillRect(0, 0, 900, 500);
+
+          // Outer VIP border
+          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+          ctx.lineWidth = 3;
+          ctx.strokeRect(20, 20, 860, 460);
+
+          // Header brand
+          ctx.fillStyle = '#C4B5FD';
+          ctx.font = 'bold 20px monospace';
+          ctx.fillText('7HEAVENLY · VIP MEMBER PASS', 52, 68);
+          ctx.fillStyle = '#E5C07B';
+          ctx.font = 'bold 18px monospace';
+          ctx.fillText(`RANK ${rk.grade} · LV.${rk.level}`, 700, 68);
+
+          // Avatar Circle + Frame
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(130, 196, 68, 0, Math.PI * 2);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 6;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(130, 196, 62, 0, Math.PI * 2);
+          ctx.clip();
+          if (avImg) {
+            ctx.drawImage(avImg, 68, 134, 124, 124);
+          } else {
+            ctx.fillStyle = accent;
+            ctx.fillRect(68, 134, 124, 124);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 44px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText((user.username || '7H').slice(0, 2).toUpperCase(), 130, 212);
+            ctx.textAlign = 'left';
+          }
+          ctx.restore();
+
+          // Username & Title
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 42px sans-serif';
+          ctx.fillText((user.username || 'Member').slice(0, 20), 226, 178);
+
+          ctx.fillStyle = '#C4B5FD';
+          ctx.font = 'bold 20px monospace';
+          ctx.fillText(`${rk.tier}${user.titleBadge ? ` · [${user.titleBadge}]` : ''}`, 226, 214);
+
+          ctx.fillStyle = '#A6A0B8';
+          ctx.font = '18px sans-serif';
+          ctx.fillText((user.bio || 'Enter The World Beyond Imagination.').slice(0, 48), 226, 248);
+
+          // XP Bar
+          ctx.fillStyle = 'rgba(255,255,255,0.12)';
+          ctx.fillRect(52, 294, 796, 14);
+          ctx.fillStyle = accent;
+          ctx.fillRect(52, 294, Math.max(24, Math.round(796 * (rk.progress / 100))), 14);
+          ctx.fillStyle = '#D6D1E5';
+          ctx.font = '15px monospace';
+          ctx.fillText(`TOTAL XP: ${st.xp || 0}   |   PROGRESS: ${rk.progress}/100 KE LV.${rk.level + 1}`, 52, 332);
+
+          // Stat Boxes
+          const statsRow = [
+            { lbl: 'EPISODE DITONTON', val: `${st.epsWatched || 0} EP` },
+            { lbl: 'DAILY STREAK', val: `${streak.count} HARI` },
+            { lbl: 'KOLEKSI FAVORIT', val: `${getFavorites().length} JUDUL` },
+            { lbl: 'PLAYLIST', val: `${getPlaylists().length} LIST` },
+          ];
+          statsRow.forEach((bx, idx) => {
+            const x = 52 + idx * 204;
+            ctx.fillStyle = 'rgba(255,255,255,0.05)';
+            ctx.fillRect(x, 360, 186, 86);
+            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(x, 360, 186, 86);
+            ctx.fillStyle = '#A6A0B8';
+            ctx.font = 'bold 12px monospace';
+            ctx.fillText(bx.lbl, x + 16, 388);
+            ctx.fillStyle = idx === 1 ? '#E5C07B' : '#FFFFFF';
+            ctx.font = 'bold 26px monospace';
+            ctx.fillText(bx.val, x + 16, 426);
+          });
+        };
+
+        if (user.avatar) {
+          const im = new Image();
+          im.crossOrigin = 'anonymous';
+          im.onload = () => drawCard(im);
+          im.onerror = () => drawCard(null);
+          im.src = user.avatar;
+        } else {
+          drawCard(null);
+        }
+
+        body.querySelector('#btn-dl-vip-png')?.addEventListener('click', () => {
+          haptic(12);
+          try {
+            const a = document.createElement('a');
+            a.download = `7heavenly-vip-${(user.username || 'member').replace(/[^a-z0-9]/gi, '_')}.png`;
+            a.href = cv.toDataURL('image/png');
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            showToast('Kartu VIP PNG berhasil diunduh!');
+          } catch {
+            showToast('Gagal ekspor PNG. Gunakan screenshot layar.');
+          }
+        });
+
+        body.querySelector('#btn-copy-vip-txt')?.addEventListener('click', () => {
+          const cardTxt = `🪪 7HEAVENLY MEMBER ID
+👤 ${user.username}${user.titleBadge ? ` [${user.titleBadge}]` : ''}
+⚡ Lv.${rk.level} (${rk.tier}) · ${st.xp} XP
+🎬 ${st.epsWatched} Episode · 🔥 Streak ${streak.count} Hari`;
+          if (navigator.clipboard) navigator.clipboard.writeText(cardTxt).then(() => showToast('Teks ID Card disalin!')).catch(() => showToast(cardTxt));
+          else showToast(cardTxt);
+        });
+      },
+    });
+  }
+
+  function getServerPref(kind, seriesKey) {
+    const map = loadJSON(KEYS.serverPrefs, {});
+    return map[`${kind}:${seriesKey}`] || '';
+  }
+  function setServerPref(kind, seriesKey, srvName) {
+    if (!kind || !seriesKey || !srvName) return;
+    const map = loadJSON(KEYS.serverPrefs, {});
+    map[`${kind}:${seriesKey}`] = srvName;
+    saveJSON(KEYS.serverPrefs, map);
+  }
+
+  function getEpReactions(epKey) {
+    const all = loadJSON(KEYS.reactions, {});
+    return all[epKey] || { fire: 12, cry: 4, mind: 7, laugh: 5, userPick: '' };
+  }
+  function toggleEpReaction(epKey, type) {
+    const all = loadJSON(KEYS.reactions, {});
+    const cur = all[epKey] || { fire: 12, cry: 4, mind: 7, laugh: 5, userPick: '' };
+    const prevPick = cur.userPick || '';
+    if (cur.userPick === type) {
+      cur[type] = Math.max(0, (cur[type] || 1) - 1);
+      cur.userPick = '';
+    } else {
+      if (cur.userPick && cur[cur.userPick] > 0) cur[cur.userPick] -= 1;
+      cur[type] = (cur[type] || 0) + 1;
+      cur.userPick = type;
+    }
+    all[epKey] = cur;
+    saveJSON(KEYS.reactions, all);
+    pushReactionDeltaToCloud(epKey, prevPick, cur.userPick);
+    return cur;
+  }
+
+  function getDailyStreak() {
+    return loadJSON(KEYS.streak, { count: 1, lastDay: '', best: 1 });
+  }
+  function recordDailyStreak() {
+    const today = new Date().toISOString().slice(0, 10);
+    const s = getDailyStreak();
+    if (s.lastDay === today) return s;
+    const yest = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const nextCount = s.lastDay === yest ? (Number(s.count) || 1) + 1 : 1;
+    const next = { count: nextCount, lastDay: today, best: Math.max(Number(s.best) || 1, nextCount) };
+    saveJSON(KEYS.streak, next);
+    return next;
+  }
+
+  function getUnlockedBadges() {
+    const st = getStats();
+    const favs = getFavorites();
+    const streak = getDailyStreak();
+    const hr = new Date().getHours();
+    const badges = [
+      { id: 'newcomer', icon: '🌱', title: 'Pendatang Baru', desc: 'Bergabung di 7HEAVENLY', unlocked: true },
+      { id: 'marathon', icon: '🔥', title: 'Marathoner', desc: 'Tonton minimal 5 episode', unlocked: (st.epsWatched || 0) >= 5 },
+      { id: 'cultivator', icon: '⚡', title: 'Kultivator Sejati', desc: 'Kumpulkan 300+ XP', unlocked: (st.xp || 0) >= 300 },
+      { id: 'collector', icon: '🔖', title: 'Kolektor', desc: 'Simpan 3+ judul ke Favorit', unlocked: favs.length >= 3 },
+      { id: 'nightowl', icon: '🦉', title: 'Kelelawar Malam', desc: 'Aktif nonton lewat tengah malam', unlocked: hr >= 0 && hr <= 4 || (st.xp || 0) >= 500 },
+      { id: 'streaker', icon: '📆', title: 'Setia Harian', desc: 'Streak nonton 2+ hari', unlocked: (streak.best || 1) >= 2 },
+    ];
+    return badges;
+  }
+
+  function getSearchHistory() {
+    const arr = loadJSON(KEYS.searchHist, []);
+    return Array.isArray(arr) ? arr : [];
+  }
+  function pushSearchHistory(q) {
+    const clean = String(q || '').trim();
+    if (!clean) return;
+    const next = [clean, ...getSearchHistory().filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 8);
+    saveJSON(KEYS.searchHist, next);
+  }
+
   function getFavorites() { return loadJSON(KEYS.favorites, []); }
   function isFavorited(kind, key) { return getFavorites().some((f) => f.kind === kind && f.key === key); }
   function toggleFavorite(item) {
@@ -401,28 +1230,38 @@
     const all = loadJSON(KEYS.comments, {});
     return Array.isArray(all[epKey]) ? all[epKey] : [];
   }
-  function addComment(epKey, text) {
+  function isSpoilerText(txt) {
+    return /\b(spoiler|mati|tewas|dibunuh|ending|khianat|bocoran)\b/i.test(String(txt || ''));
+  }
+
+  function addComment(epKey, text, forceSpoiler = false) {
     const user = getSession();
     if (!user) { openAuthModal('login'); return false; }
     const rk = getRank(getStats().xp);
     const all = loadJSON(KEYS.comments, {});
     const list = Array.isArray(all[epKey]) ? all[epKey] : [];
-    list.unshift({
-      id: Date.now().toString(36),
+    const newCommentObj = {
+      id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       user: user.username,
       avatar: user.avatar || '',
       accent: user.accent || '#7C3AED',
+      avatarFrame: user.avatarFrame || 'vortex',
+      nameStyle: user.nameStyle || 'default',
+      titleBadge: user.titleBadge || '',
       level: rk.level,
       grade: rk.grade,
       ring: rk.ring,
       likes: 0,
       liked: false,
+      spoiler: Boolean(forceSpoiler || isSpoilerText(text)),
       text,
       createdAt: Date.now(),
-    });
-    all[epKey] = list.slice(0, 50);
+    };
+    list.unshift(newCommentObj);
+    all[epKey] = list.slice(0, 60);
     saveJSON(KEYS.comments, all);
-    return true;
+    pushCommentToCloud(epKey, newCommentObj);
+    return newCommentObj;
   }
   function toggleCommentLike(epKey, cid) {
     const all = loadJSON(KEYS.comments, {});
@@ -574,9 +1413,28 @@
   let watchTimer = null;
   let activeHls = null;
   let activeRoomUnsub = null;
+  let sleepTimeout = null;
+  let sleepMins = 0;
+  let autoNextTimer = null;
+  let danmakuBootTimer = null;
+  let danmakuLoopTimer = null;
 
   function stopWatchTimer() {
     if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+  }
+
+  function stopSleepTimer() {
+    if (sleepTimeout) { clearTimeout(sleepTimeout); sleepTimeout = null; }
+    sleepMins = 0;
+  }
+
+  function stopAutoNextTimer() {
+    if (autoNextTimer) { clearInterval(autoNextTimer); autoNextTimer = null; }
+  }
+
+  function stopDanmakuBoot() {
+    if (danmakuBootTimer) { clearTimeout(danmakuBootTimer); danmakuBootTimer = null; }
+    if (danmakuLoopTimer) { clearInterval(danmakuLoopTimer); danmakuLoopTimer = null; }
   }
 
   function stopRoomListener() {
@@ -591,6 +1449,275 @@
       try { activeHls.destroy(); } catch {}
       activeHls = null;
     }
+  }
+
+  // === WATCH QUEUE (ANTREAN TONTONAN) ===
+  function getWatchQueue() {
+    const q = loadJSON(KEYS.queue, []);
+    return Array.isArray(q) ? q : [];
+  }
+  function isInWatchQueue(kind, key) {
+    return getWatchQueue().some((x) => String(x.kind) === String(kind) && String(x.key) === String(key));
+  }
+  function toggleWatchQueue(item) {
+    let list = getWatchQueue();
+    const exists = list.some((x) => String(x.kind) === String(item.kind) && String(x.key) === String(item.key));
+    if (exists) {
+      list = list.filter((x) => !(String(x.kind) === String(item.kind) && String(x.key) === String(item.key)));
+      saveJSON(KEYS.queue, list);
+      syncUserToCloud();
+      showToast('Dihapus dari Antrean.');
+      return false;
+    }
+    list.push({ ...item, queuedAt: Date.now() });
+    saveJSON(KEYS.queue, list.slice(-40));
+    syncUserToCloud();
+    showToast(`Ditambahkan ke Antrean (${list.length})`);
+    return true;
+  }
+  function removeWatchQueueItem(kind, key) {
+    const next = getWatchQueue().filter((x) => !(String(x.kind) === String(kind) && String(x.key) === String(key)));
+    saveJSON(KEYS.queue, next);
+    syncUserToCloud();
+  }
+
+  // === ADAPTIVE AMBIENT COLOR EXTRACTOR ===
+  function hashTitleToAmbientRGB(seed) {
+    const palette = [
+      '124, 58, 237',  // Royal Violet
+      '217, 70, 239',  // Fuchsia Neon
+      '14, 165, 233',  // Ocean Cyan
+      '239, 68, 68',   // Crimson Cinema
+      '245, 158, 11',  // Warm Amber
+      '16, 185, 129',  // Emerald Glow
+      '99, 102, 241',  // Indigo Aura
+    ];
+    let h = 0;
+    const str = String(seed || '7HEAVENLY');
+    for (let i = 0; i < str.length; i++) h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+    return palette[Math.abs(h) % palette.length];
+  }
+
+  function applyAmbientColorFromPoster(imgUrl, seedTitle = '') {
+    const fallbackRgb = hashTitleToAmbientRGB(seedTitle || imgUrl);
+    document.documentElement.style.setProperty('--7h-ambient-rgb', fallbackRgb);
+    if (!imgUrl || String(imgUrl).startsWith('data:')) return;
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = 10;
+          cv.height = 10;
+          const ctx = cv.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0, 10, 10);
+          const data = ctx.getImageData(0, 0, 10, 10).data;
+          let r = 0, g = 0, b = 0, count = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            if (lum > 35 && lum < 225) {
+              r += data[i]; g += data[i + 1]; b += data[i + 2]; count++;
+            }
+          }
+          if (count > 0) {
+            const ar = Math.min(240, Math.round(r / count * 1.15));
+            const ag = Math.min(240, Math.round(g / count * 1.15));
+            const ab = Math.min(240, Math.round(b / count * 1.15));
+            document.documentElement.style.setProperty('--7h-ambient-rgb', `${ar}, ${ag}, ${ab}`);
+          }
+        } catch {}
+      };
+      img.src = imgUrl;
+    } catch {}
+  }
+
+  // === MOBILE BOTTOM SHEET ENGINE ===
+  function closeBottomSheet() {
+    const bd = document.getElementById('7h-sheet-backdrop');
+    if (bd) bd.classList.remove('open');
+  }
+
+  function openBottomSheet({ title = '', subtitle = '', html = '', onMount = null }) {
+    let bd = document.getElementById('7h-sheet-backdrop');
+    if (!bd) {
+      bd = document.createElement('div');
+      bd.id = '7h-sheet-backdrop';
+      bd.innerHTML = `<div id="7h-sheet-panel" role="dialog" aria-modal="true"></div>`;
+      bd.addEventListener('click', (e) => { if (e.target === bd) closeBottomSheet(); });
+      document.body.appendChild(bd);
+    }
+    const panel = document.getElementById('7h-sheet-panel');
+    panel.innerHTML = `
+      <div id="7h-sheet-handle" class="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3 cursor-grab"></div>
+      <div class="flex items-start justify-between gap-3 mb-3.5">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-white truncate">${esc(title)}</h3>
+          ${subtitle ? `<p class="text-xs text-[#A6A0B8] mt-0.5 truncate">${esc(subtitle)}</p>` : ''}
+        </div>
+        <button type="button" id="7h-sheet-close" aria-label="Tutup" class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-[#A6A0B8] hover:text-white shrink-0">✕</button>
+      </div>
+      <div id="7h-sheet-body">${html}</div>
+    `;
+    document.getElementById('7h-sheet-close').addEventListener('click', closeBottomSheet);
+
+    // Touch swipe-down to dismiss
+    let sy = 0;
+    const handle = document.getElementById('7h-sheet-handle');
+    panel.ontouchstart = (e) => { if (panel.scrollTop <= 0) sy = e.touches[0].clientY; else sy = 0; };
+    panel.ontouchend = (e) => {
+      if (sy && e.changedTouches[0].clientY - sy > 70) closeBottomSheet();
+      sy = 0;
+    };
+    if (handle) handle.onclick = closeBottomSheet;
+
+    requestAnimationFrame(() => bd.classList.add('open'));
+    icons();
+    if (typeof onMount === 'function') onMount(document.getElementById('7h-sheet-body'));
+  }
+
+  function openQueueSheet() {
+    const q = getWatchQueue();
+    openBottomSheet({
+      title: `Antrean Tontonan (${q.length})`,
+      subtitle: 'Tonton berurutan atau kelola daftar antrean kamu',
+      html: q.length ? `
+        <div class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5">
+          ${q.map((item, i) => `
+            <div class="p-2.5 rounded-xl bg-[#09080D] border border-white/10 flex items-center justify-between gap-3">
+              <button type="button" data-qplay-idx="${i}" class="flex items-center gap-3 min-w-0 flex-1 text-left">
+                <img src="${esc(getPosterSrc(item.poster, item.title))}" alt="" referrerpolicy="no-referrer" class="w-10 h-14 rounded-md object-cover bg-[#1B1728] shrink-0" />
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-white truncate">${esc(item.title)}</div>
+                  <div class="text-[10px] font-mono-code text-purple-300 uppercase mt-0.5">#${i + 1} · ${esc(item.kind)}</div>
+                </div>
+              </button>
+              <button type="button" data-qdel-k="${esc(item.kind)}" data-qdel-id="${esc(item.key)}" aria-label="Hapus" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-rose-500/20 text-[#A6A0B8] hover:text-rose-300 flex items-center justify-center shrink-0">✕</button>
+            </div>
+          `).join('')}
+        </div>
+        <div class="pt-3 flex justify-between items-center border-t border-white/10 mt-3">
+          <button type="button" id="q-clear-all" class="text-xs text-rose-400 hover:text-rose-300">Kosongkan Antrean</button>
+          <button type="button" id="q-play-first" class="btn-primary !min-h-[36px] !py-1 !px-4 !text-xs">▶ Putar #1</button>
+        </div>
+      ` : `<div class="p-5 text-center text-xs text-[#A6A0B8] rounded-xl bg-[#09080D] border border-white/10">Antrean kosong. Klik ikon <strong class="text-white">+</strong> pada poster mana pun untuk menambahkan ke antrean.</div>`,
+      onMount: (body) => {
+        const launchItem = (it) => {
+          closeBottomSheet();
+          if (it.kind === 'anime-query') openAnimeByQuery(it.key);
+          else openDetail(it.kind, it.key, it.title);
+        };
+        body.querySelectorAll('[data-qplay-idx]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const it = q[parseInt(b.dataset.qplayIdx, 10)];
+            if (it) launchItem(it);
+          });
+        });
+        body.querySelectorAll('[data-qdel-k]').forEach((b) => {
+          b.addEventListener('click', () => {
+            removeWatchQueueItem(b.dataset.qdelK, b.dataset.qdelId);
+            openQueueSheet();
+          });
+        });
+        body.querySelector('#q-clear-all')?.addEventListener('click', () => {
+          saveJSON(KEYS.queue, []);
+          syncUserToCloud();
+          showToast('Antrean dikosongkan.');
+          closeBottomSheet();
+        });
+        body.querySelector('#q-play-first')?.addEventListener('click', () => {
+          if (q[0]) launchItem(q[0]);
+        });
+      },
+    });
+  }
+
+  // === FLOATING MINI-PLAYER (IN-APP PiP) ===
+  let miniPlayerState = null;
+
+  function closeMiniPlayer() {
+    const el = document.getElementById('7h-mini-player');
+    if (el) el.remove();
+    document.body.classList.remove('mini-player-active');
+    miniPlayerState = null;
+  }
+
+  function launchMiniPlayer(watchSnap, srv) {
+    if (!watchSnap || !srv || !srv.url) {
+      showToast('Stream belum siap untuk mode Mini-Player.');
+      return;
+    }
+    haptic(12);
+    closeMiniPlayer();
+    miniPlayerState = { watchSnap: { ...watchSnap }, srv: { ...srv } };
+    const box = document.createElement('div');
+    box.id = '7h-mini-player';
+    box.innerHTML = `
+      <div id="mini-drag-bar" class="mini-drag-bar px-3 py-1.5 bg-[#1B1728] border-b border-white/10 flex items-center justify-between gap-2">
+        <span class="text-[10px] font-mono-code text-purple-300 truncate">⠿ GESER MINI-PLAYER</span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" id="mini-expand-btn" title="Kembali ke layar penuh" class="px-2 py-0.5 rounded bg-[#6D28D9] hover:bg-[#7C3AED] text-[10px] font-semibold text-white">Buka</button>
+          <button type="button" id="mini-close-btn" aria-label="Tutup mini player" class="w-5 h-5 rounded bg-white/10 hover:bg-rose-500/30 text-[10px] text-white flex items-center justify-center">✕</button>
+        </div>
+      </div>
+      <div class="aspect-video w-full bg-black relative">
+        <iframe src="${esc(srv.url)}" title="${esc(watchSnap.seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="no-referrer"></iframe>
+      </div>
+      <div class="px-3 py-2 bg-[#13111C] flex items-center justify-between gap-2">
+        <div class="text-xs font-bold text-white truncate">${esc(watchSnap.seriesTitle)}</div>
+        <div class="text-[10px] font-mono-code text-purple-300 shrink-0">${esc(watchSnap.epLabel || 'Mini')}</div>
+      </div>
+    `;
+    document.body.appendChild(box);
+    document.body.classList.add('mini-player-active');
+
+    // Drag & Snap-to-Corner Physics
+    const handle = document.getElementById('mini-drag-bar');
+    let dragging = false, startX = 0, startY = 0, origLeft = 0, origTop = 0;
+    const onStart = (cx, cy) => {
+      const rect = box.getBoundingClientRect();
+      dragging = true;
+      startX = cx; startY = cy;
+      origLeft = rect.left; origTop = rect.top;
+      box.style.right = 'auto';
+      box.style.bottom = 'auto';
+      box.style.left = `${origLeft}px`;
+      box.style.top = `${origTop}px`;
+      box.classList.add('is-dragging');
+    };
+    const onMove = (cx, cy) => {
+      if (!dragging) return;
+      const nx = Math.max(8, Math.min(window.innerWidth - box.offsetWidth - 8, origLeft + (cx - startX)));
+      const ny = Math.max(56, Math.min(window.innerHeight - box.offsetHeight - 16, origTop + (cy - startY)));
+      box.style.left = `${nx}px`;
+      box.style.top = `${ny}px`;
+    };
+    const onEnd = () => {
+      if (!dragging) return;
+      dragging = false;
+      box.classList.remove('is-dragging');
+      const rect = box.getBoundingClientRect();
+      const snapLeft = rect.left + rect.width / 2 < window.innerWidth / 2 ? 12 : window.innerWidth - rect.width - 12;
+      box.style.left = `${Math.max(8, snapLeft)}px`;
+    };
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      handle.setPointerCapture(e.pointerId);
+      onStart(e.clientX, e.clientY);
+    });
+    handle.addEventListener('pointermove', (e) => onMove(e.clientX, e.clientY));
+    handle.addEventListener('pointerup', onEnd);
+    handle.addEventListener('pointercancel', onEnd);
+
+    document.getElementById('mini-expand-btn').addEventListener('click', () => {
+      const snap = miniPlayerState?.watchSnap;
+      closeMiniPlayer();
+      if (snap) openWatch(snap);
+    });
+    document.getElementById('mini-close-btn').addEventListener('click', closeMiniPlayer);
+    showToast('Mini-Player aktif! Seret bar atas untuk pindah posisi.');
+    navigate('home');
   }
 
   function formatDuration(sec) {
@@ -657,6 +1784,8 @@
 
   function pickSubIndoServer(servers) {
     if (!Array.isArray(servers) || !servers.length) return 0;
+    const adFreeIdx = servers.findIndex((s) => /tanpa iklan|idlix hls/i.test(s.name || ''));
+    if (adFreeIdx >= 0) return adFreeIdx;
     const idx = servers.findIndex((s) => /indo|hls/i.test(s.name || ''));
     return idx >= 0 ? idx : 0;
   }
@@ -709,12 +1838,14 @@
 
   function renderPosterCard({ kind, key, title, poster, badgeLeft = '', badgeRight = '', meta = '', rating = '' }) {
     const src = getPosterSrc(poster, title);
+    const queued = isInWatchQueue(kind, key);
     return `
-      <button type="button" data-card-kind="${esc(kind)}" data-card-key="${esc(key)}" data-card-title="${esc(title)}" class="poster-card reveal-item">
+      <article role="link" tabindex="0" data-card-kind="${esc(kind)}" data-card-key="${esc(key)}" data-card-title="${esc(title)}" class="poster-card reveal-item relative">
         <div class="aspect-[2/3] w-full bg-[#1B1728] relative overflow-hidden">
-          <img src="${esc(src)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" class="poster-img" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
+          <img src="${esc(src)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" class="poster-img blur-up-img" onload="this.classList.add('is-loaded')" onerror="this.classList.add('is-loaded');window.rescuePoster(this,'${escAttr(title)}')" />
           ${badgeLeft ? `<span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 border border-white/10 font-mono-code text-[10px] font-medium text-[#EEEEEE]">${esc(badgeLeft)}</span>` : ''}
           ${badgeRight ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-[#6D28D9]/90 font-mono-code text-[9px] font-semibold text-white uppercase">${esc(badgeRight)}</span>` : ''}
+          <button type="button" aria-label="Tambah ke Antrean" title="Tambah ke Antrean" data-q-add-k="${esc(kind)}" data-q-add-id="${esc(key)}" data-q-add-t="${esc(title)}" data-q-add-p="${esc(poster || '')}" class="card-q-btn ${queued ? 'is-queued' : ''}">${queued ? '✓' : '+'}</button>
         </div>
         <div class="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-1.5">
           <h3 class="text-xs sm:text-sm font-semibold text-[#EEEEEE] line-clamp-2 leading-snug">${esc(title)}</h3>
@@ -723,18 +1854,54 @@
             ${rating ? `<span class="text-[#E5C07B] shrink-0">★ ${esc(rating)}</span>` : ''}
           </div>
         </div>
-      </button>
+      </article>
     `;
   }
 
   function wireCards(container) {
+    container.querySelectorAll('img.blur-up-img').forEach((im) => {
+      if (im.complete) im.classList.add('is-loaded');
+    });
+    container.querySelectorAll('[data-q-add-k]').forEach((qbtn) => {
+      qbtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const added = toggleWatchQueue({
+          kind: qbtn.dataset.qAddK,
+          key: qbtn.dataset.qAddId,
+          title: qbtn.dataset.qAddT,
+          poster: qbtn.dataset.qAddP || '',
+        });
+        qbtn.classList.toggle('is-queued', added);
+        qbtn.textContent = added ? '✓' : '+';
+        const qCountBadge = document.getElementById('home-queue-count');
+        if (qCountBadge) qCountBadge.textContent = getWatchQueue().length ? `(${getWatchQueue().length})` : '';
+      });
+    });
     container.querySelectorAll('[data-card-kind]').forEach((card) => {
-      card.addEventListener('click', () => {
+      const openCard = () => {
+        const img = card.querySelector('img');
+        if (img && !reducedMotion) {
+          document.querySelectorAll('.vt-shared-poster').forEach((el) => { el.style.viewTransitionName = ''; el.classList.remove('vt-shared-poster'); });
+          img.style.viewTransitionName = 'active-poster-hero';
+          img.classList.add('vt-shared-poster');
+        }
         const kind = card.dataset.cardKind;
         const key = card.dataset.cardKey;
         const title = card.dataset.cardTitle;
         if (kind === 'anime-query') openAnimeByQuery(key);
         else openDetail(kind, key, title);
+      };
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.card-q-btn')) return;
+        openCard();
+      });
+      card.addEventListener('keydown', (e) => {
+        if (e.target.closest('.card-q-btn')) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openCard();
+        }
       });
     });
   }
@@ -801,8 +1968,13 @@
     closeMobileSidebar();
     clearInterval(heroTimer);
     stopWatchTimer();
+    stopSleepTimer();
+    stopAutoNextTimer();
+    stopDanmakuBoot();
     stopRoomListener();
     destroyHls();
+    closeBottomSheet();
+    if (route === 'watch') closeMiniPlayer();
     document.body.classList.toggle('watch-mode', route === 'watch');
     state.route = route;
     setActiveSidebar(route);
@@ -866,18 +2038,20 @@
   // ==================== 6. HOME PAGE ====================
   function renderMobilePortraitCard({ kind, key, title, poster, year = '', genre = '', rating = '' }, widthCls = 'w-[138px] sm:w-auto') {
     const src = getPosterSrc(poster, title);
+    const queued = isInWatchQueue(kind, key);
     return `
-      <button type="button" data-card-kind="${esc(kind)}" data-card-key="${esc(key)}" data-card-title="${esc(title)}" class="poster-card reveal-item shrink-0 ${widthCls}">
+      <article role="link" tabindex="0" data-card-kind="${esc(kind)}" data-card-key="${esc(key)}" data-card-title="${esc(title)}" class="poster-card reveal-item relative shrink-0 ${widthCls}">
         <div class="aspect-[3/4] w-full bg-[#1B1728] relative overflow-hidden">
-          <img src="${esc(src)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" class="poster-img" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
+          <img src="${esc(src)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" loading="lazy" referrerpolicy="no-referrer" class="poster-img blur-up-img" onload="this.classList.add('is-loaded')" onerror="this.classList.add('is-loaded');window.rescuePoster(this,'${escAttr(title)}')" />
           <div class="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/85 to-transparent"></div>
+          <button type="button" aria-label="Tambah ke Antrean" title="Tambah ke Antrean" data-q-add-k="${esc(kind)}" data-q-add-id="${esc(key)}" data-q-add-t="${esc(title)}" data-q-add-p="${esc(poster || '')}" class="card-q-btn ${queued ? 'is-queued' : ''}">${queued ? '✓' : '+'}</button>
           ${rating ? `<span class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/75 border border-white/10 font-mono-code text-[10px] font-semibold text-white flex items-center gap-1"><span class="text-[#A78BFA]">★</span>${esc(rating)}</span>` : ''}
         </div>
         <div class="p-2.5 space-y-0.5">
           <h3 class="text-xs sm:text-sm font-semibold text-white line-clamp-1">${esc(title)}</h3>
           <div class="text-[10px] text-[#A6A0B8] truncate"><span class="text-[#8B5CF6]">•</span> ${esc(year)}${genre ? ` • ${esc(genre)}` : ''}</div>
         </div>
-      </button>
+      </article>
     `;
   }
 
@@ -892,7 +2066,7 @@
           <div class="w-full h-[270px] sm:h-[370px] skeleton"></div>
         </section>
 
-        <section class="grid grid-cols-4 sm:grid-cols-5 gap-2 sm:gap-2.5">
+        <section class="grid grid-cols-4 sm:grid-cols-8 gap-2">
           <button type="button" data-go="anime" class="cat-tile">
             <i data-lucide="layout-grid" class="w-5 h-5" aria-hidden="true"></i>
             <span>Anime</span>
@@ -925,14 +2099,6 @@
             <i data-lucide="trophy" class="w-5 h-5 text-amber-400" aria-hidden="true"></i>
             <span>Top XP</span>
           </button>
-          <button type="button" data-go="ongoing" class="cat-tile">
-            <i data-lucide="radio" class="w-5 h-5" aria-hidden="true"></i>
-            <span>Ongoing</span>
-          </button>
-          <button type="button" data-go="favorites" class="cat-tile">
-            <i data-lucide="star" class="w-5 h-5" aria-hidden="true"></i>
-            <span>Favorit</span>
-          </button>
         </section>
 
         <section id="home-continue-sec" class="hidden space-y-3.5">
@@ -944,6 +2110,15 @@
             <button type="button" data-go="history" class="text-xs font-medium text-[#A78BFA] hover:text-white">Riwayat →</button>
           </div>
           <div id="home-continue-grid" class="flex gap-3 overflow-x-auto no-scrollbar pb-1"></div>
+        </section>
+
+        <section class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <button type="button" id="btn-open-queue-home" class="filter-pill !rounded-full !text-xs shrink-0 border-purple-400/40 bg-[#6D28D9]/20 text-purple-100">📋 Antrean <span id="home-queue-count">${getWatchQueue().length ? `(${getWatchQueue().length})` : ''}</span></button>
+          <button type="button" data-mood-q="Perang" class="filter-pill !rounded-full !text-xs shrink-0">⚔️ Perang</button>
+          <button type="button" data-mood-q="Swallowed Star" class="filter-pill !rounded-full !text-xs shrink-0">🐉 Kultivasi</button>
+          <button type="button" data-mood-g="Action" class="filter-pill !rounded-full !text-xs shrink-0">🔥 Aksi</button>
+          <button type="button" data-mood-g="Drama" class="filter-pill !rounded-full !text-xs shrink-0">😭 Drama</button>
+          <button type="button" data-mood-g="Adventure" class="filter-pill !rounded-full !text-xs shrink-0">🧭 Petualangan</button>
         </section>
 
         <section class="space-y-3.5">
@@ -1009,6 +2184,33 @@
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2.5">
               <span class="sec-bar"></span>
+              <h2 class="text-base sm:text-lg font-bold text-white">Film Perang &amp; Sejarah Indonesia</h2>
+            </div>
+            <button type="button" id="btn-see-indo-war" class="text-xs font-medium text-[#A78BFA] hover:text-white">Lihat Semua →</button>
+          </div>
+          <div id="home-indowar-grid" class="flex sm:grid sm:grid-cols-3 md:grid-cols-6 gap-3 overflow-x-auto no-scrollbar pb-1">
+            ${Array.from({ length: 6 }).map(() => '<div class="shrink-0 w-[138px] sm:w-auto aspect-[3/4] rounded-xl skeleton"></div>').join('')}
+          </div>
+        </section>
+
+        <section class="space-y-3.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <span class="sec-bar"></span>
+              <h2 class="text-base sm:text-lg font-bold text-white">Komunitas 7HEAVENLY</h2>
+            </div>
+            <button type="button" data-go="leaderboard" class="text-xs font-medium text-[#A78BFA] hover:text-white">Top XP →</button>
+          </div>
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div id="home-top-exp-card" class="panel-box p-4 space-y-4"></div>
+            <div id="home-poll-sec" class="panel-box p-4 sm:p-5 space-y-3 flex flex-col justify-between"></div>
+          </div>
+        </section>
+
+        <section class="space-y-3.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <span class="sec-bar"></span>
               <h2 class="text-base sm:text-lg font-bold text-white">Episode Terbaru</h2>
             </div>
             <button type="button" data-go="donghua" class="text-xs font-medium text-[#A78BFA] hover:text-white">Lihat Semua →</button>
@@ -1044,10 +2246,255 @@
 
     document.getElementById('home-anime-sort')?.addEventListener('change', (e) => { state.animeSort = e.target.value; drawHomeAnime(); });
     drawHomeAnime();
+    root.querySelectorAll('[data-mood-q]').forEach((b) => b.addEventListener('click', () => navigate('search', { query: b.dataset.moodQ })));
+    root.querySelectorAll('[data-mood-g]').forEach((b) => b.addEventListener('click', () => { state.selectedGenre = b.dataset.moodG; navigate('genre'); }));
+    document.getElementById('btn-see-indo-war')?.addEventListener('click', () => { state.filmTab = 'indo'; state.filmGenreId = 0; state.filmPage = 1; navigate('film'); });
+    document.getElementById('btn-open-queue-home')?.addEventListener('click', openQueueSheet);
+
+    renderHomeTopExpCard();
+    renderHomePollWidget();
     renderHomeContinueWatching();
     hydratePosters(CATALOG_INDEX.map((c) => c.title));
     loadLiveHomeData();
     loadHomeMovies();
+    loadHomeIndoWarMovies();
+  }
+
+  let livePollCounts = loadJSON('7h_v3_poll_counts', { swallowed: 44, renegade: 39, btth: 31 });
+
+  function renderHomePollWidget(skipCloudFetch = false) {
+    const box = document.getElementById('home-poll-sec');
+    if (!box) return;
+    const voted = loadJSON(KEYS.pollVote, '');
+    const options = [
+      { id: 'swallowed', label: 'Swallowed Star (Luo Feng)' },
+      { id: 'renegade', label: 'Renegade Immortal (Wang Lin)' },
+      { id: 'btth', label: 'Battle Through the Heavens (Xiao Yan)' },
+    ];
+    const counts = {
+      swallowed: Math.max(0, Number(livePollCounts.swallowed) || 44),
+      renegade: Math.max(0, Number(livePollCounts.renegade) || 39),
+      btth: Math.max(0, Number(livePollCounts.btth) || 31),
+    };
+    const total = options.reduce((acc, o) => acc + counts[o.id], 0);
+
+    box.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="px-2 py-0.5 rounded bg-[#6D28D9]/30 border border-purple-400/35 font-mono-code text-[10px] text-purple-200 uppercase shrink-0">Live Poll</span>
+          <span class="text-xs sm:text-sm font-bold text-white truncate">Kultivator Donghua Terkuat?</span>
+        </div>
+        <span class="font-mono-code text-[11px] text-[#A6A0B8] shrink-0">${total} suara</span>
+      </div>
+      <div class="space-y-2">
+        ${options.map((o) => {
+          const votes = counts[o.id];
+          const pct = Math.round((votes / Math.max(1, total)) * 100);
+          const active = voted === o.id;
+          return `
+            <button type="button" data-poll-opt="${o.id}" class="w-full text-left p-2.5 rounded-lg border ${active ? 'border-purple-400 bg-[#6D28D9]/20' : 'border-white/10 bg-[#09080D] hover:border-white/25'} relative overflow-hidden transition-colors">
+              <div class="absolute inset-y-0 left-0 bg-[#7C3AED]/25 transition-all duration-500" style="width:${voted ? pct : 0}%"></div>
+              <div class="relative z-10 flex items-center justify-between gap-2 text-xs">
+                <span class="font-semibold text-white truncate">${esc(o.label)} ${active ? '✓' : ''}</span>
+                ${voted ? `<span class="font-mono-code text-purple-200 font-bold shrink-0">${pct}%</span>` : `<span class="text-[11px] text-[#A6A0B8] shrink-0">Pilih</span>`}
+              </div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    box.querySelectorAll('[data-poll-opt]').forEach((b) => b.addEventListener('click', () => {
+      const nextOpt = b.dataset.pollOpt;
+      const prevOpt = loadJSON(KEYS.pollVote, '');
+      if (prevOpt === nextOpt) return;
+      haptic(10);
+      if (prevOpt && livePollCounts[prevOpt] > 0) livePollCounts[prevOpt] -= 1;
+      livePollCounts[nextOpt] = (Number(livePollCounts[nextOpt]) || 0) + 1;
+      saveJSON('7h_v3_poll_counts', livePollCounts);
+      saveJSON(KEYS.pollVote, nextOpt);
+      if (!prevOpt) awardXP(10, 'weekly_battle_v1');
+      showToast(prevOpt ? 'Pilihan poll diperbarui!' : 'Suara live tercatat! +10 XP');
+      renderHomePollWidget(true);
+      if (fbDb) {
+        const FV = window.firebase?.firestore?.FieldValue;
+        if (FV && typeof FV.increment === 'function') {
+          const patch = { updatedAt: Date.now() };
+          if (prevOpt) patch[prevOpt] = FV.increment(-1);
+          patch[nextOpt] = FV.increment(1);
+          fbDb.collection('community_polls').doc('weekly_battle_v1').set(patch, { merge: true }).catch(() => {});
+        }
+      }
+    }));
+
+    if (!skipCloudFetch && fbDb) {
+      withTimeout(fbDb.collection('community_polls').doc('weekly_battle_v1').get(), 3000)
+        .then((snap) => {
+          if (!snap || !snap.exists || state.route !== 'home') return;
+          const d = snap.data() || {};
+          livePollCounts = {
+            swallowed: 44 + (Number(d.swallowed) || 0),
+            renegade: 39 + (Number(d.renegade) || 0),
+            btth: 31 + (Number(d.btth) || 0),
+          };
+          saveJSON('7h_v3_poll_counts', livePollCounts);
+          renderHomePollWidget(true);
+        })
+        .catch(() => {});
+    }
+  }
+
+  async function loadHomeIndoWarMovies() {
+    const box = document.getElementById('home-indowar-grid');
+    if (!box) return;
+    try {
+      const queries = ['Merah Putih', 'Kadet 1947', 'Jenderal Soedirman', 'Foxtrot Six', 'The Raid', 'Battle of Surabaya'];
+      const resList = await Promise.allSettled(queries.map((q) => movieGet(MOVIE_API_CONFIG.endpoints.search(q, 'movie', 1))));
+      const items = [];
+      const seen = new Set();
+      resList.forEach((r) => {
+        if (r.status !== 'fulfilled' || !Array.isArray(r.value?.results)) return;
+        const m = r.value.results.find((x) => x.language === 'id' && !seen.has(x.id)) || r.value.results.find((x) => !seen.has(x.id));
+        if (m) { seen.add(m.id); items.push(m); }
+      });
+      if (!items.length) throw new Error('Kosong');
+      box.innerHTML = items.map((m) => renderMobilePortraitCard({
+        kind: 'movie',
+        key: String(m.id),
+        title: m.title,
+        poster: m.poster,
+        year: m.year || (m.release_date || '').slice(0, 4) || 'ID',
+        genre: 'ID',
+        rating: m.rating && Number(m.rating) > 0 ? Number(m.rating).toFixed(1) : '',
+      })).join('');
+      wireCards(box);
+    } catch {
+      box.innerHTML = `<div class="col-span-full panel-box p-4 text-xs text-[#A6A0B8]">Koleksi Film Perang Indonesia siap dicari lewat tab Indonesia di Katalog Film.</div>`;
+    }
+  }
+
+  let cachedTopMembers = loadJSON('7h_v3_top_exp_cache', []);
+
+  function renderHomeTopExpCard(cloudList = null) {
+    const box = document.getElementById('home-top-exp-card');
+    if (!box) return;
+    const st = getStats();
+    const user = getSession();
+    const curName = user?.username || 'Kamu';
+    const curXp = Number(st.xp) || 0;
+
+    const fallbackMembers = [
+      { username: 'HeavenlyLord', xp: 720, avatar: '', frame: 'flame', nameStyle: 'gold' },
+      { username: 'DaoSeeker', xp: 640, avatar: '', frame: 'vortex', nameStyle: 'aurora' },
+      { username: 'Kultivator', xp: 510, avatar: '', frame: 'neon', nameStyle: 'cyan' },
+    ];
+
+    const sourceList = Array.isArray(cloudList) && cloudList.length
+      ? cloudList
+      : (Array.isArray(cachedTopMembers) && cachedTopMembers.length ? cachedTopMembers : fallbackMembers);
+
+    const mergedMap = new Map();
+    [...fallbackMembers, ...sourceList].forEach((m) => {
+      if (!m || !m.username) return;
+      const k = m.username.toLowerCase();
+      const prev = mergedMap.get(k);
+      if (!prev || Number(m.xp || 0) >= Number(prev.xp || 0)) mergedMap.set(k, m);
+    });
+    if (curXp > 0 || user) {
+      const k = curName.toLowerCase();
+      const prev = mergedMap.get(k);
+      mergedMap.set(k, {
+        username: curName,
+        xp: Math.max(prev ? Number(prev.xp || 0) : 0, curXp),
+        avatar: user?.avatar || prev?.avatar || '',
+        frame: user?.avatarFrame || prev?.frame || 'vortex',
+        nameStyle: user?.nameStyle || prev?.nameStyle || 'aurora',
+      });
+    }
+
+    const list = [...mergedMap.values()].sort((a, b) => (Number(b.xp) || 0) - (Number(a.xp) || 0));
+    const first = list[0] || fallbackMembers[0];
+    const second = list[1] || fallbackMembers[1];
+    const third = list[2] || fallbackMembers[2];
+
+    const fmtXp = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}rb` : `${v}`);
+    const renderAv = (m, cls, badge, badgeCls) => {
+      const fCls = getFrameClass(m.frame || 'vortex', false);
+      return `
+      <div class="relative shrink-0">
+        <div class="${fCls}">
+          <div class="av-frame-inner ${cls} rounded-full bg-[#1B1728] flex items-center justify-center font-mono-code text-xs font-bold text-white">
+            ${m.avatar ? `<img src="${esc(m.avatar)}" alt="" class="w-full h-full object-cover" />` : esc((m.username || '7H').slice(0, 2).toUpperCase())}
+          </div>
+        </div>
+        <span class="px-1.5 py-0.2 rounded-full font-mono-code text-[9px] font-bold text-white ${badgeCls} absolute -bottom-1.5 left-1/2 -translate-x-1/2 z-10">${badge}</span>
+      </div>
+    `;
+    };
+
+    box.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-bold text-white">Top EXP</span>
+          <span class="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/35 font-mono-code text-[10px] text-[#E5C07B]">🔥 Streak ${getDailyStreak().count} Hari</span>
+        </div>
+        <span class="px-2.5 py-0.5 rounded-full bg-white text-[#0B0A0F] font-mono-code text-[11px] font-bold">LIVE EXP</span>
+      </div>
+
+      <div class="flex items-end justify-center gap-6 sm:gap-10 pt-2 pb-1">
+        <div class="flex flex-col items-center gap-2">
+          ${renderAv(second, 'w-12 h-12 border-2 border-[#A6A0B8]', '#2', 'bg-[#64748B]')}
+          <span class="text-[11px] font-semibold max-w-[80px] truncate ${getNameStyleClass(second.nameStyle)}">${esc(second.username)}</span>
+        </div>
+        <div class="flex flex-col items-center gap-2 -mt-2">
+          ${renderAv(first, 'w-16 h-16 border-2 border-amber-400', '#1', 'bg-amber-500')}
+          <span class="text-xs font-bold max-w-[90px] truncate ${getNameStyleClass(first.nameStyle)}">${esc(first.username)}</span>
+        </div>
+        <div class="flex flex-col items-center gap-2">
+          ${renderAv(third, 'w-12 h-12 border-2 border-amber-700/80', '#3', 'bg-amber-700')}
+          <span class="text-[11px] font-semibold max-w-[80px] truncate ${getNameStyleClass(third.nameStyle)}">${esc(third.username)}</span>
+        </div>
+      </div>
+
+      <div class="pt-1 border-t border-white/10 flex items-center justify-between gap-3 text-xs">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="font-mono-code font-bold text-amber-400 shrink-0">#1</span>
+          ${renderAv(first, 'w-8 h-8 border border-amber-400/70', '★', 'hidden')}
+          <span class="font-semibold text-white truncate">${esc(first.username)}</span>
+        </div>
+        <div class="flex items-center gap-3 shrink-0">
+          <span class="font-mono-code font-bold text-purple-300">⚡ ${fmtXp(first.xp)}</span>
+          <button type="button" data-go="leaderboard" class="text-[11px] text-[#A6A0B8] hover:text-white">All →</button>
+        </div>
+      </div>
+    `;
+    box.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => navigate(b.dataset.go)));
+
+    if (!cloudList && fbDb) {
+      withTimeout(fbDb.collection('users').orderBy('stats.xp', 'desc').limit(5).get(), 3500)
+        .then((snap) => {
+          if (!snap || snap.empty || state.route !== 'home') return;
+          const live = [];
+          snap.forEach((doc) => {
+            const d = doc.data() || {};
+            if (d.profile?.username) {
+              live.push({
+                username: d.profile.username,
+                xp: Number(d.stats?.xp) || 0,
+                avatar: d.profile.avatar || '',
+                frame: d.profile.avatarFrame || 'vortex',
+                nameStyle: d.profile.nameStyle || 'default',
+              });
+            }
+          });
+          if (live.length) {
+            cachedTopMembers = live;
+            saveJSON('7h_v3_top_exp_cache', live);
+            renderHomeTopExpCard(live);
+          }
+        })
+        .catch(() => {});
+    }
   }
 
   function renderHomeContinueWatching() {
@@ -1102,7 +2549,7 @@
     const box = document.getElementById('home-film-grid');
     if (!box) return;
     try {
-      const data = await movieGet(MOVIE_API_CONFIG.endpoints.popularMovies(1));
+      const data = await movieGet(MOVIE_API_CONFIG.endpoints.popularMovies(1), { swr: true });
       const list = Array.isArray(data.results) ? data.results : [];
       if (!list.length) throw new Error('Kosong');
       box.innerHTML = list.slice(0, 6).map((m) => renderMobilePortraitCard({
@@ -1129,17 +2576,17 @@
     const posterSrc = getPosterSrc(s.poster, title);
 
     box.innerHTML = `
-      <img src="${esc(posterSrc)}" data-poster-key="${esc(title.toLowerCase())}" alt="" aria-hidden="true" referrerpolicy="no-referrer" class="absolute inset-0 w-full h-full object-cover object-top opacity-60 scale-105" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
+      <img src="${esc(posterSrc)}" data-poster-key="${esc(title.toLowerCase())}" alt="" aria-hidden="true" referrerpolicy="no-referrer" class="absolute inset-0 w-full h-full object-cover object-top opacity-60 hero-ken-burns" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
       <div class="hero-overlay absolute inset-0"></div>
 
       <div class="slide-in relative z-10 w-full p-5 sm:p-8 flex flex-col justify-end gap-3">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 hero-stagger-1">
           <span class="px-2.5 py-0.5 rounded-full bg-[#7C3AED] text-[11px] font-semibold text-white">Donghua</span>
           <span class="px-2.5 py-0.5 rounded-full bg-black/60 border border-white/15 text-[11px] font-medium text-[#EEEEEE]">Ongoing</span>
         </div>
 
-        <h1 class="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight max-w-xl line-clamp-2">${esc(title)}</h1>
-        <p class="text-xs sm:text-sm text-[#D6D1E5] max-w-md line-clamp-2 leading-relaxed">${esc(s.title)} — Tonton langsung dengan pilihan server Sub Indo di 7HEAVENLY.</p>
+        <h1 class="text-2xl sm:text-4xl font-extrabold text-white tracking-tight leading-tight max-w-xl line-clamp-2 hero-stagger-2">${esc(title)}</h1>
+        <p class="text-xs sm:text-sm text-[#D6D1E5] max-w-md line-clamp-2 leading-relaxed hero-stagger-3">${esc(s.title)} — Tonton langsung dengan pilihan server Sub Indo di 7HEAVENLY.</p>
 
         <div class="flex items-center gap-2.5 text-xs text-[#D6D1E5] font-mono-code">
           <span class="inline-flex items-center gap-1"><span class="text-[#E5C07B]">★</span> 8.7</span>
@@ -1191,15 +2638,35 @@
     const notifBox = document.getElementById('notif-list');
 
     try {
-      const data = await apiGet(API_CONFIG.endpoints.donghuaLatest(1));
+      const data = await apiGet(API_CONFIG.endpoints.donghuaLatest(1), { swr: true });
       const list = Array.isArray(data.results) ? data.results : [];
       state.latestDonghua = list;
 
       if (notifBox && list.length) {
-        notifBox.innerHTML = list.slice(0, 4).map((it) => {
+        const favTitles = new Set(getFavorites().map((f) => String(f.title || '').toLowerCase().trim()));
+        const enriched = list.slice(0, 8).map((it) => {
           const t = cleanDonghuaTitle(it.title);
-          return `<button type="button" data-notif-t="${esc(t)}" class="w-full text-left p-2 rounded-lg hover:bg-white/5 flex items-center justify-between gap-2"><span class="text-[#EEEEEE] truncate">${esc(t)}</span><span class="font-mono-code text-[10px] text-purple-300 shrink-0">${esc(it.episode || 'Baru')}</span></button>`;
-        }).join('');
+          const isFavMatch = favTitles.has(t.toLowerCase());
+          return { ...it, cleanTitle: t, isFavMatch };
+        }).sort((a, b) => Number(b.isFavMatch) - Number(a.isFavMatch));
+
+        const notifBtn = document.getElementById('btn-notif');
+        if (notifBtn && !notifBtn.querySelector('.notif-unread-dot')) {
+          notifBtn.style.position = 'relative';
+          const dot = document.createElement('span');
+          dot.className = 'notif-unread-dot';
+          notifBtn.appendChild(dot);
+        }
+
+        notifBox.innerHTML = enriched.slice(0, 5).map((it) => `
+          <button type="button" data-notif-t="${esc(it.cleanTitle)}" class="w-full text-left p-2 rounded-lg hover:bg-white/5 flex items-center justify-between gap-2 ${it.isFavMatch ? 'bg-[#6D28D9]/20 border border-purple-400/30' : ''}">
+            <div class="min-w-0">
+              ${it.isFavMatch ? `<div class="text-[9px] font-mono-code font-bold text-amber-300 uppercase">★ FAVORITMU UPDATE!</div>` : ''}
+              <span class="text-[#EEEEEE] text-xs truncate block">${esc(it.cleanTitle)}</span>
+            </div>
+            <span class="font-mono-code text-[10px] text-purple-300 shrink-0">${esc(it.episode || 'Baru')}</span>
+          </button>
+        `).join('');
         notifBox.querySelectorAll('[data-notif-t]').forEach((b) => b.addEventListener('click', () => {
           document.getElementById('notif-popover').classList.add('hidden');
           openDetail('donghua', b.dataset.notifT, b.dataset.notifT);
@@ -1430,6 +2897,16 @@
           ${MOVIE_GENRES.map((g) => `<button type="button" role="tab" aria-selected="${genreId === g.id}" data-fgid="${g.id}" class="filter-pill !text-xs !py-1 !px-3 shrink-0">${esc(g.name)}</button>`).join('')}
         </div>
 
+        <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          ${[
+            { id: 'all', label: 'Semua Tahun' },
+            { id: '2025-2026', label: '2025–2026' },
+            { id: '2020-2024', label: '2020–2024' },
+            { id: 'classic', label: 'Klasik (<2020)' },
+            { id: 'top75', label: '★ Rating 7.5+' },
+          ].map((f) => `<button type="button" data-fadv="${f.id}" class="filter-pill !text-[11px] !py-1 !px-2.5 shrink-0 ${(state.filmAdvFilter || 'all') === f.id ? 'bg-[#6D28D9]/30 border-purple-400 text-white' : ''}">${f.label}</button>`).join('')}
+        </div>
+
         <div id="film-cat-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">${skeletons(10)}</div>
 
         <div class="flex items-center justify-center gap-3 pt-2">
@@ -1449,6 +2926,10 @@
     root.querySelectorAll('[data-fgid]').forEach((b) => b.addEventListener('click', () => {
       state.filmGenreId = parseInt(b.dataset.fgid, 10) || 0;
       state.filmPage = 1;
+      renderMovieCatalogPage();
+    }));
+    root.querySelectorAll('[data-fadv]').forEach((b) => b.addEventListener('click', () => {
+      state.filmAdvFilter = b.dataset.fadv;
       renderMovieCatalogPage();
     }));
     document.getElementById('film-prev').addEventListener('click', () => { if (state.filmPage > 1) { state.filmPage -= 1; renderMovieCatalogPage(); } });
@@ -1510,7 +2991,12 @@
         const data = await movieGet(ep);
         list = Array.isArray(data.results) ? data.results : [];
       }
-      if (!list.length) { grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Tidak ada film di halaman ini.</div>`; return; }
+      const adv = state.filmAdvFilter || 'all';
+      if (adv === '2025-2026') list = list.filter((m) => Number(m.year || (m.release_date || '').slice(0, 4)) >= 2025);
+      else if (adv === '2020-2024') list = list.filter((m) => { const y = Number(m.year || (m.release_date || '').slice(0, 4)); return y >= 2020 && y <= 2024; });
+      else if (adv === 'classic') list = list.filter((m) => { const y = Number(m.year || (m.release_date || '').slice(0, 4)); return y > 0 && y < 2020; });
+      else if (adv === 'top75') list = list.filter((m) => Number(m.rating) >= 7.5);
+      if (!list.length) { grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Tidak ada film yang cocok dengan filter ini di halaman ${page}. Coba klik Next → atau pilih Semua Tahun.</div>`; return; }
       grid.innerHTML = list.map((m) => renderPosterCard({
         kind: 'movie',
         key: String(m.id),
@@ -2112,10 +3598,26 @@
         </div>
 
         ${!q ? `
-          <div class="flex flex-wrap gap-2">
-            ${['Avengers', 'Spider-Man', 'Swallowed Star', 'Renegade Immortal', 'One Piece', 'Solo Leveling'].map((tag) => `
-              <button type="button" data-quick-q="${esc(tag)}" class="filter-pill !rounded-full !text-xs">${esc(tag)}</button>
-            `).join('')}
+          <div class="space-y-3">
+            ${getSearchHistory().length ? `
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="font-mono-code text-[11px] text-[#A6A0B8]">RIWAYAT PENCARIAN</span>
+                  <button type="button" id="btn-clr-shist" class="text-[11px] text-rose-400 hover:text-rose-300">Hapus</button>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${getSearchHistory().map((h) => `<button type="button" data-quick-q="${esc(h)}" class="filter-pill !rounded-full !text-xs bg-white/5">🕒 ${esc(h)}</button>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+            <div class="space-y-1.5">
+              <div class="font-mono-code text-[11px] text-purple-300">TRENDING HARI INI</div>
+              <div class="flex flex-wrap gap-2">
+                ${['Merah Putih', 'Kadet 1947', 'Avengers', 'Spider-Man', 'Swallowed Star', 'Renegade Immortal', 'One Piece', 'Solo Leveling'].map((tag) => `
+                  <button type="button" data-quick-q="${esc(tag)}" class="filter-pill !rounded-full !text-xs">🔥 ${esc(tag)}</button>
+                `).join('')}
+              </div>
+            </div>
           </div>
         ` : ''}
 
@@ -2128,10 +3630,16 @@
 
     const pageForm = document.getElementById('page-search-form');
     const pageInp = document.getElementById('page-search-input');
+    document.getElementById('btn-clr-shist')?.addEventListener('click', () => {
+      saveJSON(KEYS.searchHist, []);
+      renderSearchPage('');
+    });
+
     pageForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const val = pageInp.value.trim();
       if (!val) return;
+      pushSearchHistory(val);
       state.searchFilter = 'all';
       renderSearchPage(val);
     });
@@ -2171,7 +3679,18 @@
       else if (state.searchFilter !== 'all') list = all.filter((i) => i.kind === state.searchFilter);
 
       if (!list.length) {
-        grid.innerHTML = `<div class="col-span-full panel-box p-6 text-sm text-[#A6A0B8]">Tidak ditemukan hasil untuk "${esc(q)}".</div>`;
+        grid.innerHTML = `
+          <div class="col-span-full panel-box p-6 space-y-3">
+            <div class="text-sm text-[#A6A0B8]">Tidak ditemukan hasil untuk "${esc(q)}".</div>
+            <button type="button" id="btn-req-title" class="btn-secondary !min-h-[36px] !py-1 !px-3.5 !text-xs">📩 Request Judul "${esc(q)}"</button>
+          </div>
+        `;
+        document.getElementById('btn-req-title')?.addEventListener('click', async () => {
+          if (fbDb) {
+            try { await withTimeout(fbDb.collection('title_requests').add({ title: q, user: getSession()?.username || 'Guest', createdAt: Date.now() }), 3000); } catch {}
+          }
+          showToast(`Request "${q}" terkirim ke admin!`);
+        });
         return;
       }
       grid.innerHTML = list.map((it) => renderPosterCard(it)).join('');
@@ -2287,11 +3806,11 @@
             <span class="font-mono-code text-[11px] uppercase px-2.5 py-1 rounded bg-[#14111D] border border-white/10 text-purple-300">${kindBadge}</span>
           </div>
 
-          <section class="panel-box relative overflow-hidden">
+          <section class="panel-box det-ambient-hero relative overflow-hidden">
             <img src="${esc(backdrop)}" data-poster-key="${esc(title.toLowerCase())}" alt="" aria-hidden="true" referrerpolicy="no-referrer" class="absolute inset-0 w-full h-full object-cover opacity-25 scale-105" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
             <div class="hero-overlay absolute inset-0"></div>
             <div class="relative z-10 p-6 sm:p-8 flex flex-col md:flex-row gap-6">
-              <img src="${esc(poster)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" referrerpolicy="no-referrer" class="w-36 sm:w-44 aspect-[2/3] object-cover rounded-lg border border-white/15 shadow-2xl shrink-0 self-start" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
+              <img src="${esc(poster)}" data-poster-key="${esc(title.toLowerCase())}" alt="${esc(title)}" style="view-transition-name: active-poster-hero" referrerpolicy="no-referrer" class="w-36 sm:w-44 aspect-[2/3] object-cover rounded-lg border border-white/15 shadow-2xl shrink-0 self-start" onerror="window.rescuePoster(this,'${escAttr(title)}')" />
               <div class="min-w-0 flex-1 space-y-4">
                 <div>
                   <h1 class="text-2xl sm:text-3xl font-bold text-white leading-tight">${esc(title)}</h1>
@@ -2368,11 +3887,13 @@
                 </select>` : ''}
               </div>
               ${d.kind !== 'movie' ? `
-              <div class="flex items-center gap-2">
-                <input id="ep-filter" type="search" placeholder="Cari nomor ep…" class="w-36 sm:w-44 min-h-[36px] px-3 py-1 rounded-md bg-[#14111D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="ep-filter" type="search" placeholder="Cari nomor ep…" class="w-32 sm:w-40 min-h-[36px] px-3 py-1 rounded-md bg-[#14111D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
+                <button type="button" id="ep-mark-all" class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">✓ Tandai Semua</button>
                 <button type="button" id="ep-sort" class="btn-secondary !min-h-[36px] !py-1 !px-3 !text-xs">Terbaru ↓</button>
               </div>` : ''}
             </div>
+            <div id="det-ep-chunks" class="hidden flex gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
             <div id="det-ep-grid" class="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2"></div>
           </section>
 
@@ -2410,28 +3931,70 @@
         icons();
       });
 
+      applyAmbientColorFromPoster(poster, title);
+
       document.getElementById('btn-add-playlist')?.addEventListener('click', () => {
-        let pls = getPlaylists();
-        if (!pls.length) {
-          const def = createPlaylist('Tontonan Nanti');
-          if (def) pls = [def];
-        }
-        const names = pls.map((p, idx) => `${idx + 1}. ${p.name} (${(p.items || []).length})`).join('\n');
-        const pick = window.prompt(`Pilih nomor playlist atau ketik nama playlist baru:\n${names}\n(Ketik "0" untuk buat playlist baru)`, '1');
-        if (pick === null) return;
-        const trimmed = pick.trim();
-        let targetPl = null;
-        if (trimmed === '0') {
-          const newName = window.prompt('Nama playlist baru:', 'Koleksi Seru');
-          if (newName && newName.trim()) targetPl = createPlaylist(newName.trim());
-        } else {
-          const num = parseInt(trimmed, 10);
-          if (num >= 1 && num <= pls.length) targetPl = pls[num - 1];
-          else if (trimmed.length > 0) targetPl = createPlaylist(trimmed);
-        }
-        if (!targetPl) return;
-        const added = addItemToPlaylist(targetPl.id, { kind: d.kind, key: seriesKey, title, poster });
-        showToast(added ? `Masuk ke playlist "${targetPl.name}"` : `Sudah ada di "${targetPl.name}"`);
+        const renderSheet = () => {
+          let pls = getPlaylists();
+          if (!pls.length) {
+            const def = createPlaylist('Tontonan Nanti');
+            if (def) pls = [def];
+          }
+          openBottomSheet({
+            title: 'Simpan ke Playlist',
+            subtitle: title,
+            html: `
+              <div class="space-y-2 max-h-60 overflow-y-auto">
+                ${pls.map((p) => {
+                  const has = (p.items || []).some((x) => String(x.kind) === String(d.kind) && String(x.key) === String(seriesKey));
+                  return `
+                    <button type="button" data-bs-pl="${esc(p.id)}" class="w-full p-3 rounded-xl border ${has ? 'border-purple-400 bg-[#6D28D9]/20' : 'border-white/10 bg-[#09080D] hover:border-white/25'} flex items-center justify-between text-left transition-colors">
+                      <div>
+                        <div class="text-xs font-bold text-white">${esc(p.name)}</div>
+                        <div class="text-[10px] font-mono-code text-[#A6A0B8]">${(p.items || []).length} judul</div>
+                      </div>
+                      <span class="text-xs font-bold ${has ? 'text-purple-300' : 'text-[#A6A0B8]'}">${has ? '✓ Tersimpan' : '+ Tambah'}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              <form id="bs-new-pl-form" class="flex gap-2 pt-3 mt-3 border-t border-white/10">
+                <input id="bs-new-pl-inp" type="text" maxlength="40" placeholder="Buat playlist baru..." class="flex-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#09080D] border border-white/12 text-xs text-white placeholder:text-[#726C85]" />
+                <button type="submit" class="btn-primary !min-h-[40px] !px-4 !text-xs">Buat</button>
+              </form>
+            `,
+            onMount: (body) => {
+              body.querySelectorAll('[data-bs-pl]').forEach((b) => {
+                b.addEventListener('click', () => {
+                  const plId = b.dataset.bsPl;
+                  const curPl = getPlaylists().find((x) => x.id === plId);
+                  if (!curPl) return;
+                  const exists = (curPl.items || []).some((x) => String(x.kind) === String(d.kind) && String(x.key) === String(seriesKey));
+                  if (exists) {
+                    removeItemFromPlaylist(plId, d.kind, seriesKey);
+                    showToast(`Dihapus dari "${curPl.name}"`);
+                  } else {
+                    addItemToPlaylist(plId, { kind: d.kind, key: seriesKey, title, poster });
+                    showToast(`Masuk ke "${curPl.name}"`);
+                  }
+                  renderSheet();
+                });
+              });
+              body.querySelector('#bs-new-pl-form')?.addEventListener('submit', (ev) => {
+                ev.preventDefault();
+                const nm = body.querySelector('#bs-new-pl-inp')?.value.trim();
+                if (!nm) return;
+                const created = createPlaylist(nm);
+                if (created) {
+                  addItemToPlaylist(created.id, { kind: d.kind, key: seriesKey, title, poster });
+                  showToast(`Masuk ke playlist "${created.name}"`);
+                  renderSheet();
+                }
+              });
+            },
+          });
+        };
+        renderSheet();
       });
 
       document.getElementById('btn-nobar-det')?.addEventListener('click', async () => {
@@ -2469,16 +4032,46 @@
       const recGridEl = document.getElementById('det-rec-grid');
       if (recGridEl) wireCards(recGridEl);
 
+      const EP_CHUNK_SIZE = 100;
+      if (typeof d.epChunk !== 'number') d.epChunk = 0;
+
       function drawEps() {
         const grid = document.getElementById('det-ep-grid');
+        const chunkBar = document.getElementById('det-ep-chunks');
         let baseList = [...episodes];
         if (tvSeasons.length > 1 && d.selectedSeason) {
           baseList = baseList.filter((e) => Number(e.season) === Number(d.selectedSeason));
         }
         let list = d.epSort === 'desc' && d.kind !== 'movie' ? [...baseList].reverse() : [...baseList];
         if (d.epFilter) { const qf = d.epFilter.toLowerCase(); list = list.filter((e) => String(e.number ?? e.episode ?? '').toLowerCase().includes(qf)); }
-        if (!list.length) { grid.innerHTML = `<div class="col-span-full text-xs text-[#A6A0B8] py-3">Episode tidak ditemukan.</div>`; return; }
-        grid.innerHTML = list.map((ep, i) => {
+        if (!list.length) {
+          if (chunkBar) chunkBar.classList.add('hidden');
+          grid.innerHTML = `<div class="col-span-full text-xs text-[#A6A0B8] py-3">Episode tidak ditemukan.</div>`;
+          return;
+        }
+
+        let visibleList = list;
+        if (!d.epFilter && list.length > EP_CHUNK_SIZE && chunkBar) {
+          const totalChunks = Math.ceil(list.length / EP_CHUNK_SIZE);
+          if (d.epChunk >= totalChunks) d.epChunk = 0;
+          chunkBar.classList.remove('hidden');
+          chunkBar.innerHTML = Array.from({ length: totalChunks }).map((_, ci) => {
+            const sIdx = ci * EP_CHUNK_SIZE;
+            const eIdx = Math.min(list.length - 1, sIdx + EP_CHUNK_SIZE - 1);
+            const firstLabel = isXyurei ? list[sIdx].number : (d.kind === 'donghua' ? list[sIdx].number : (sIdx + 1));
+            const lastLabel = isXyurei ? list[eIdx].number : (d.kind === 'donghua' ? list[eIdx].number : (eIdx + 1));
+            return `<button type="button" data-ep-chunk="${ci}" class="filter-pill !text-[11px] !py-1 !px-2.5 shrink-0 ${ci === d.epChunk ? 'bg-[#6D28D9]/35 border-purple-400 text-white' : ''}">${esc(firstLabel)}–${esc(lastLabel)}</button>`;
+          }).join('');
+          chunkBar.querySelectorAll('[data-ep-chunk]').forEach((cb) => cb.addEventListener('click', () => {
+            d.epChunk = parseInt(cb.dataset.epChunk, 10) || 0;
+            drawEps();
+          }));
+          visibleList = list.slice(d.epChunk * EP_CHUNK_SIZE, (d.epChunk + 1) * EP_CHUNK_SIZE);
+        } else if (chunkBar) {
+          chunkBar.classList.add('hidden');
+        }
+
+        grid.innerHTML = visibleList.map((ep, i) => {
           const lb = isXyurei ? (tvSeasons.length > 1 ? `EP ${ep.number}` : ep.episode) : (d.kind === 'donghua' ? `EP ${ep.number}` : (ep.episode || `EP ${i + 1}`));
           const kv = isXyurei ? ep.key : (d.kind === 'donghua' ? ep.number : ep.id);
           const watched = isEpisodeWatched(d.kind, seriesKey, kv);
@@ -2491,6 +4084,14 @@
       }
       document.getElementById('det-season-sel')?.addEventListener('change', (e) => { d.selectedSeason = parseInt(e.target.value, 10) || 1; drawEps(); });
       document.getElementById('ep-filter')?.addEventListener('input', (e) => { d.epFilter = e.target.value.trim(); drawEps(); });
+      document.getElementById('ep-mark-all')?.addEventListener('click', () => {
+        episodes.forEach((ep) => {
+          const kv = isXyurei ? ep.key : (d.kind === 'donghua' ? ep.number : ep.id);
+          markEpisodeWatched(d.kind, seriesKey, kv);
+        });
+        drawEps();
+        showToast('Semua episode ditandai sudah ditonton ✓');
+      });
       document.getElementById('ep-sort')?.addEventListener('click', (e) => { d.epSort = d.epSort === 'desc' ? 'asc' : 'desc'; e.currentTarget.textContent = d.epSort === 'desc' ? 'Terbaru ↓' : 'Ep 1 ↑'; drawEps(); });
       drawEps();
 
@@ -2577,6 +4178,22 @@
           { name: 'Server 1 (HD)', url: MOVIE_API_CONFIG.endpoints.playerUrl(w.seriesKey, w.kind, parsedSeason, parsedEp, 1), kind: 'iframe' },
           { name: 'Server 2 (Backup)', url: MOVIE_API_CONFIG.endpoints.playerUrl(w.seriesKey, w.kind, parsedSeason, parsedEp, 2), kind: 'iframe' },
         ];
+        const idlixClean = await fetchIdlixCleanStream({
+          title: w.seriesTitle,
+          kind: w.kind,
+          season: parsedSeason,
+          episode: parsedEp,
+        });
+        if (idlixClean && idlixClean.m3u8_url) {
+          data.m3u8_url = idlixClean.m3u8_url;
+          if (idlixClean.subtitle_url) data.subtitle_url = idlixClean.subtitle_url;
+          servers.unshift({
+            name: 'IDLIX HLS (Tanpa Iklan)',
+            url: idlixClean.m3u8_url,
+            subtitle: idlixClean.subtitle_url || '',
+            kind: 'hls',
+          });
+        }
       } else {
         const path = w.kind === 'donghua' ? API_CONFIG.endpoints.donghuaStream(w.seriesKey, w.epParam) : API_CONFIG.endpoints.animeStream(w.epParam);
         data = await apiGet(path);
@@ -2584,8 +4201,9 @@
       }
       w.streamData = data;
 
-      if (w.preferredServer && servers.length) {
-        const pref = w.preferredServer.toLowerCase();
+      const savedPrefSrv = w.preferredServer || getServerPref(w.kind, w.seriesKey);
+      if (savedPrefSrv && servers.length) {
+        const pref = savedPrefSrv.toLowerCase();
         const exactIdx = servers.findIndex((s) => String(s.name || '').toLowerCase() === pref);
         const partialIdx = exactIdx >= 0 ? exactIdx : servers.findIndex((s) => String(s.name || '').toLowerCase().includes(pref));
         w.serverIdx = partialIdx >= 0 ? partialIdx : pickSubIndoServer(servers);
@@ -2617,10 +4235,16 @@
       };
       saveWatchProgress();
       stopWatchTimer();
+      let outroTriggered = false;
+      const smartOutroSec = w.kind === 'donghua' ? 900 : w.kind === 'tv' ? 2520 : 1320;
       watchTimer = setInterval(() => {
         if (state.route !== 'watch' || document.hidden) return;
         elapsedSec += 1;
         if (elapsedSec % 5 === 0) saveWatchProgress();
+        if (!outroTriggered && state.autoNext && w.kind !== 'movie' && elapsedSec === smartOutroSec) {
+          outroTriggered = true;
+          triggerAutoNextCountdown();
+        }
       }, 1000);
       awardXP(25, epKey);
       markEpisodeWatched(w.kind, w.seriesKey, w.epParam || epNumStr);
@@ -2634,8 +4258,9 @@
       root.innerHTML = `
         <div class="max-w-4xl mx-auto space-y-5">
           <div id="lights-off-backdrop" class="hidden fixed inset-0 bg-black/90 z-30 pointer-events-none transition-opacity"></div>
-          <div id="watch-player-wrap" class="relative z-40 -mx-4 sm:mx-0 sm:rounded-xl overflow-hidden bg-black border-b sm:border border-white/10">
-            <div class="watch-aspect aspect-video w-full bg-[#07060B]"></div>
+          <div id="watch-player-wrap" class="relative z-40 -mx-4 sm:mx-0 sm:rounded-xl overflow-hidden bg-black border-b sm:border border-white/10 ambient-cinema-glow">
+            <div id="watch-aspect-box" class="watch-aspect aspect-video w-full bg-[#07060B] overflow-hidden"></div>
+            <div id="danmaku-layer" class="absolute inset-x-0 top-2 h-24 overflow-hidden pointer-events-none z-10"></div>
             <div id="autonext-overlay" class="hidden absolute bottom-3 right-3 z-20 panel-box p-3 bg-[#14111D]/95 border-purple-400/50 flex items-center gap-3 max-w-xs">
               <div class="text-xs">
                 <div class="font-semibold text-white">Episode Berikutnya</div>
@@ -2668,7 +4293,7 @@
             </div>
           </div>
 
-          <div class="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+          <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
             ${w.kind !== 'movie' ? `
             <button type="button" id="btn-prev-ep" disabled class="action-pill disabled:opacity-40">
               <i data-lucide="skip-back" class="w-4 h-4" aria-hidden="true"></i>
@@ -2682,14 +4307,6 @@
               <i data-lucide="maximize-2" class="w-4 h-4" aria-hidden="true"></i>
               <span>Full</span>
             </button>
-            <button type="button" id="btn-lights-off" class="action-pill ${state.lightsOff ? 'is-on' : ''}">
-              <i data-lucide="moon" class="w-4 h-4" aria-hidden="true"></i>
-              <span>Sinema</span>
-            </button>
-            <button type="button" id="btn-touch-lock" class="action-pill">
-              <i data-lucide="lock" class="w-4 h-4" aria-hidden="true"></i>
-              <span>Kunci</span>
-            </button>
             <button type="button" id="btn-like-ep" class="action-pill">
               <i data-lucide="heart" class="w-4 h-4" aria-hidden="true"></i>
               <span>Suka</span>
@@ -2698,17 +4315,13 @@
               <i data-lucide="bookmark" class="w-4 h-4 ${fav ? 'fill-purple-300 text-purple-300' : ''}" aria-hidden="true"></i>
               <span>${fav ? 'Tersimpan' : 'Simpan'}</span>
             </button>
-            <button type="button" id="btn-dl-toggle" class="action-pill">
-              <i data-lucide="download" class="w-4 h-4" aria-hidden="true"></i>
-              <span>Unduh</span>
-            </button>
-            <button type="button" id="btn-share-ep" class="action-pill">
-              <i data-lucide="share-2" class="w-4 h-4" aria-hidden="true"></i>
-              <span>Bagikan</span>
-            </button>
             <button type="button" id="btn-srv-pill" class="action-pill">
               <i data-lucide="server" class="w-4 h-4" aria-hidden="true"></i>
               <span>Server (${servers.length})</span>
+            </button>
+            <button type="button" id="btn-player-settings" class="action-pill">
+              <i data-lucide="sliders-horizontal" class="w-4 h-4 text-purple-300" aria-hidden="true"></i>
+              <span>Kontrol</span>
             </button>
           </div>
 
@@ -2754,6 +4367,11 @@
             <div id="w-ep-fullgrid" class="hidden grid grid-cols-4 sm:grid-cols-8 md:grid-cols-10 gap-2 max-h-60 overflow-y-auto pt-2 border-t border-white/10"></div>
           </section>
 
+          <section id="ep-reaction-bar" class="panel-box p-3.5 space-y-2">
+            <div class="text-[11px] font-mono-code uppercase text-[#A6A0B8]">Reaksi Penonton</div>
+            <div id="ep-reaction-pills" class="flex flex-wrap gap-2"></div>
+          </section>
+
           <section class="space-y-4 pt-3 border-t border-white/10">
             <div class="flex items-center justify-between">
               <h2 class="text-base font-bold text-white">Komentar <span id="comment-count" class="text-[#A6A0B8] font-normal">(0)</span></h2>
@@ -2763,11 +4381,17 @@
               </button>
             </div>
             <div id="comment-list" class="space-y-4"></div>
-            <form id="comment-form" class="flex items-center gap-2 pt-2">
-              <input id="comment-inp" type="text" placeholder="${curUser ? 'Tulis komentar...' : 'Masuk akun untuk tulis komentar...'}" class="flex-1 min-h-[44px] px-4 py-2 rounded-full bg-[#14111D] border border-white/12 focus:border-purple-500 text-sm text-white placeholder:text-[#726C85]" />
-              <button type="submit" aria-label="Kirim komentar" class="w-11 h-11 rounded-full bg-[#1B1728] hover:bg-[#6D28D9] border border-white/12 flex items-center justify-center text-[#EEEEEE] transition-colors shrink-0">
-                <i data-lucide="send" class="w-4 h-4" aria-hidden="true"></i>
-              </button>
+            <form id="comment-form" class="space-y-2 pt-2">
+              <div class="flex items-center gap-2">
+                <input id="comment-inp" type="text" placeholder="${curUser ? 'Tulis komentar...' : 'Masuk akun untuk tulis komentar...'}" class="flex-1 min-h-[44px] px-4 py-2 rounded-full bg-[#14111D] border border-white/12 focus:border-purple-500 text-sm text-white placeholder:text-[#726C85]" />
+                <button type="submit" aria-label="Kirim komentar" class="w-11 h-11 rounded-full bg-[#1B1728] hover:bg-[#6D28D9] border border-white/12 flex items-center justify-center text-[#EEEEEE] transition-colors shrink-0">
+                  <i data-lucide="send" class="w-4 h-4" aria-hidden="true"></i>
+                </button>
+              </div>
+              <label class="inline-flex items-center gap-1.5 text-xs text-[#A6A0B8] cursor-pointer pl-2">
+                <input id="comment-spoiler-chk" type="checkbox" class="rounded accent-purple-600" />
+                <span>Tandai sebagai Spoiler (otomatis di-blur)</span>
+              </label>
             </form>
           </section>
         </div>
@@ -2792,6 +4416,36 @@
           if (w.resumeSec >= 3) {
             video.addEventListener('loadedmetadata', () => { video.currentTime = w.resumeSec; }, { once: true });
           }
+          video.addEventListener('ended', () => {
+            if (state.autoNext) triggerAutoNextCountdown();
+          });
+          video.addEventListener('timeupdate', () => {
+            if (!outroTriggered && state.autoNext && w.kind !== 'movie' && Number.isFinite(video.duration) && video.duration > 90 && (video.duration - video.currentTime) <= 20) {
+              outroTriggered = true;
+              triggerAutoNextCountdown();
+            }
+          });
+
+          let lastTapTs = 0;
+          video.addEventListener('touchend', (ev) => {
+            const now = Date.now();
+            if (now - lastTapTs < 300) {
+              const rect = video.getBoundingClientRect();
+              const tapX = ev.changedTouches[0]?.clientX || 0;
+              const isLeft = (tapX - rect.left) < rect.width * 0.45;
+              const delta = isLeft ? -10 : 10;
+              video.currentTime = Math.max(0, Math.min(video.duration || 99999, video.currentTime + delta));
+              haptic(10);
+              const badge = document.createElement('div');
+              badge.className = 'seek-ripple-badge';
+              badge.style[isLeft ? 'left' : 'right'] = '16%';
+              badge.textContent = isLeft ? '⏪ -10d' : '+10d ⏩';
+              document.getElementById('watch-player-wrap')?.appendChild(badge);
+              setTimeout(() => badge.remove(), 680);
+            }
+            lastTapTs = now;
+          }, { passive: true });
+
           if (window.Hls && window.Hls.isSupported()) {
             activeHls = new window.Hls();
             activeHls.loadSource(srv.url);
@@ -2804,6 +4458,7 @@
         stage.innerHTML = `<iframe id="watch-iframe" src="${esc(appendStartTime(srv.url, w.resumeSec))}" title="${esc(seriesTitle)}" class="w-full h-full border-0" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; screen-wake-lock" allowfullscreen webkitallowfullscreen mozallowfullscreen referrerpolicy="no-referrer"></iframe>`;
       }
 
+      applyAmbientColorFromPoster(data.poster || w.poster, seriesTitle);
       mountWatchStage(curSrv);
 
       document.getElementById('w-back').addEventListener('click', () => openDetail(w.kind, w.seriesKey, seriesTitle));
@@ -2824,8 +4479,47 @@
         icons();
       });
 
-      document.getElementById('btn-dl-toggle').addEventListener('click', () => document.getElementById('dl-drawer').classList.toggle('hidden'));
-      document.getElementById('btn-srv-pill').addEventListener('click', () => document.getElementById('srv-drawer')?.classList.toggle('hidden'));
+      const toggleCinemaMode = () => {
+        state.lightsOff = !state.lightsOff;
+        document.getElementById('lights-off-backdrop')?.classList.toggle('hidden', !state.lightsOff);
+        showToast(state.lightsOff ? 'Mode Sinema aktif' : 'Mode Sinema mati');
+      };
+      w._toggleCinema = toggleCinemaMode;
+      document.getElementById('btn-srv-pill').addEventListener('click', () => {
+        if (!servers.length) { showToast('Tidak ada server alternatif.'); return; }
+        openBottomSheet({
+          title: `Pilih Server (${servers.length})`,
+          subtitle: `${seriesTitle} · ${epNumStr}`,
+          html: `
+            <div class="space-y-2 max-h-64 overflow-y-auto">
+              ${servers.map((s, idx) => `
+                <button type="button" data-bs-srv="${idx}" class="w-full p-3 rounded-xl border ${idx === w.serverIdx ? 'border-purple-400 bg-[#6D28D9]/25 text-white' : 'border-white/10 bg-[#09080D] text-[#D6D1E5] hover:border-white/25'} flex items-center justify-between text-xs font-semibold">
+                  <span class="truncate">${esc(s.name || `Server ${idx + 1}`)}</span>
+                  ${idx === w.serverIdx ? '<span class="text-purple-300 font-mono-code text-[10px]">AKTIF</span>' : '<span class="text-[#726C85] text-[10px]">Pilih</span>'}
+                </button>
+              `).join('')}
+            </div>
+          `,
+          onMount: (body) => {
+            body.querySelectorAll('[data-bs-srv]').forEach((b) => {
+              b.addEventListener('click', () => {
+                const idx = parseInt(b.dataset.bsSrv, 10);
+                const picked = servers[idx];
+                if (!picked) return;
+                w.serverIdx = idx;
+                if (picked.name) setServerPref(w.kind, w.seriesKey, picked.name);
+                saveWatchProgress();
+                mountWatchStage(picked);
+                const badge = document.getElementById('active-srv-badge');
+                if (badge) badge.textContent = (picked.name || 'HD').slice(0, 26);
+                document.querySelectorAll('#srv-bar [data-si]').forEach((sb) => sb.classList.toggle('is-active', parseInt(sb.dataset.si, 10) === idx));
+                closeBottomSheet();
+                showToast(`Server: ${picked.name || `Server ${idx + 1}`}`);
+              });
+            });
+          },
+        });
+      });
 
       const fsBtn = document.getElementById('btn-fullscreen-player');
       const playerWrap = document.getElementById('watch-player-wrap');
@@ -2848,12 +4542,12 @@
         });
       }
 
-      document.getElementById('btn-share-ep').addEventListener('click', () => {
+      const shareCurrentEp = () => {
         const shareTxt = `Nonton ${seriesTitle} (${epNumStr}) di 7HEAVENLY`;
         if (navigator.share) navigator.share({ title: seriesTitle, text: shareTxt, url: window.location.href }).catch(() => {});
         else if (navigator.clipboard) navigator.clipboard.writeText(shareTxt).then(() => showToast('Info episode disalin!')).catch(() => showToast(shareTxt));
         else showToast('Link siap dibagikan!');
-      });
+      };
 
       const sbar = document.getElementById('srv-bar');
       if (sbar) {
@@ -2864,6 +4558,7 @@
           const picked = servers[idx];
           if (!picked) return;
           w.serverIdx = idx;
+          if (picked.name) setServerPref(w.kind, w.seriesKey, picked.name);
           saveWatchProgress();
           mountWatchStage(picked);
           const badge = document.getElementById('active-srv-badge');
@@ -2889,23 +4584,25 @@
           return `
             <div class="flex items-start gap-3">
               <div class="relative shrink-0">
-                <div class="${ringCls} w-10 h-10">
-                  <div class="w-full h-full rounded-full overflow-hidden bg-[#1B1728] flex items-center justify-center font-mono-code text-xs font-bold text-white" style="background-color:${esc(c.accent || '#6D28D9')}">
+                <div class="${getFrameClass(c.avatarFrame || 'vortex', false) || `${ringCls} w-10 h-10`}">
+                  <div class="av-frame-inner w-9 h-9 rounded-full bg-[#1B1728] flex items-center justify-center font-mono-code text-xs font-bold text-white" style="background-color:${esc(c.accent || '#6D28D9')}">
                     ${c.avatar ? `<img src="${esc(c.avatar)}" alt="" class="w-full h-full object-cover" />` : esc((c.user || '7H').slice(0, 2).toUpperCase())}
                   </div>
                 </div>
-                <span class="w-4 h-4 rounded-full bg-[#0B0A0F] border border-amber-400/70 flex items-center justify-center absolute -bottom-0.5 -right-0.5 text-[8px] text-[#E5C07B]">◆</span>
+                <span class="w-4 h-4 rounded-full bg-[#0B0A0F] border border-amber-400/70 flex items-center justify-center absolute -bottom-0.5 -right-0.5 text-[8px] text-[#E5C07B] z-10">◆</span>
               </div>
               <div class="min-w-0 flex-1 space-y-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-sm font-semibold ${c.ring === 'gold' ? 'text-purple-300' : 'text-white'}">${esc(c.user)}</span>
+                  <span class="text-sm font-bold ${getNameStyleClass(c.nameStyle)}">${esc(c.user)}</span>
+                  ${c.titleBadge ? `<span class="role-pill-gloss px-1.5 py-0.2 rounded bg-purple-500/25 border border-purple-400/40 font-mono-code text-[9px] text-purple-200">${esc(c.titleBadge)}</span>` : ''}
                   <span class="text-xs text-[#E5C07B]">◆</span>
                 </div>
                 <div class="flex items-center gap-2">
                   <span class="px-1.5 py-0.5 rounded border font-mono-code text-[10px] font-semibold ${badgeCls}">Lv.${c.level || 1} · ${esc(c.grade || 'F')}</span>
                   <span class="text-[11px] text-[#726C85]">· ${esc(formatRelativeTime(c.createdAt, c.at))}</span>
+                  ${c.spoiler ? `<span class="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 font-mono-code text-[9px]">SPOILER (Klik buka)</span>` : ''}
                 </div>
-                <p class="text-sm text-[#EEEEEE] leading-relaxed pt-0.5">${esc(c.text)}</p>
+                <p onclick="this.classList.add('is-revealed')" class="text-sm text-[#EEEEEE] leading-relaxed pt-0.5 ${c.spoiler ? 'spoiler-blur' : ''}">${esc(c.text)}</p>
                 <div class="flex items-center gap-4 pt-1 text-xs text-[#A6A0B8]">
                   <button type="button" data-clike="${esc(c.id)}" class="inline-flex items-center gap-1 hover:text-white ${c.liked ? 'text-purple-300' : ''}">
                     <i data-lucide="heart" class="w-3.5 h-3.5 ${c.liked ? 'fill-purple-400 text-purple-400' : ''}" aria-hidden="true"></i>
@@ -2932,28 +4629,268 @@
         drawComments();
       });
 
+      let danmakuOn = loadJSON('7h_v3_danmaku_on', true);
+      if (!danmakuOn) document.getElementById('danmaku-layer')?.classList.add('hidden');
+
+      function spawnDanmaku(txt) {
+        const layer = document.getElementById('danmaku-layer');
+        if (!layer || !danmakuOn || layer.classList.contains('hidden') || document.body.classList.contains('low-data-mode')) return;
+        if (layer.children.length >= 2) return;
+        const el = document.createElement('div');
+        el.className = 'danmaku-item';
+        el.style.top = `${Math.floor(Math.random() * 64) + 6}px`;
+        el.textContent = String(txt || '').slice(0, 72);
+        layer.appendChild(el);
+        setTimeout(() => el.remove(), 9200);
+      }
+
+      let danmakuCursor = 0;
+      const fireNextCommunityDanmaku = () => {
+        if (state.route !== 'watch' || document.hidden || !danmakuOn) return;
+        const pool = getComments(epKey).filter((c) => !c.spoiler && c.text).map((c) => `${c.user}: ${c.text}`);
+        if (!pool.length) return;
+        spawnDanmaku(pool[danmakuCursor % pool.length]);
+        danmakuCursor += 1;
+      };
+      stopDanmakuBoot();
+      danmakuBootTimer = setTimeout(fireNextCommunityDanmaku, 2200);
+      danmakuLoopTimer = setInterval(fireNextCommunityDanmaku, 7500);
+
+      function triggerAutoNextCountdown() {
+        const nextBtn = document.getElementById('btn-next-ep');
+        if (!nextBtn || nextBtn.disabled || typeof nextBtn.onclick !== 'function') return;
+        const ov = document.getElementById('autonext-overlay');
+        const cdEl = document.getElementById('autonext-countdown');
+        if (!ov || !cdEl) return;
+        stopAutoNextTimer();
+        let left = 5;
+        cdEl.textContent = `Otomatis dalam ${left}d...`;
+        ov.classList.remove('hidden');
+        document.getElementById('btn-autonext-now').onclick = () => {
+          stopAutoNextTimer();
+          ov.classList.add('hidden');
+          nextBtn.onclick();
+        };
+        document.getElementById('btn-autonext-cancel').onclick = () => {
+          stopAutoNextTimer();
+          ov.classList.add('hidden');
+          showToast('Auto-Next dibatalkan.');
+        };
+        autoNextTimer = setInterval(() => {
+          left -= 1;
+          if (left <= 0) {
+            stopAutoNextTimer();
+            ov.classList.add('hidden');
+            if (state.route === 'watch') nextBtn.onclick();
+          } else {
+            cdEl.textContent = `Otomatis dalam ${left}d...`;
+          }
+        }, 1000);
+      }
+
+      function drawReactions() {
+        const box = document.getElementById('ep-reaction-pills');
+        if (!box) return;
+        const rx = getEpReactions(epKey);
+        const defs = [
+          { key: 'fire', emoji: '🔥', label: 'Pecah' },
+          { key: 'cry', emoji: '😭', label: 'Baper' },
+          { key: 'mind', emoji: '🤯', label: 'Plot Twist' },
+          { key: 'laugh', emoji: '😂', label: 'Ngakak' },
+        ];
+        box.innerHTML = defs.map((d) => `
+          <button type="button" data-rx-type="${d.key}" class="action-pill !min-h-[34px] !py-1 !px-3 !text-xs ${rx.userPick === d.key ? 'is-on' : ''}">
+            <span>${d.emoji} ${d.label}</span>
+            <span class="font-mono-code font-bold text-purple-200">${rx[d.key] || 0}</span>
+          </button>
+        `).join('');
+        box.querySelectorAll('[data-rx-type]').forEach((b) => b.addEventListener('click', () => {
+          const rect = b.getBoundingClientRect();
+          const emojiMap = { fire: ['🔥', '⚡'], cry: ['😭', '💧'], mind: ['🤯', '✨'], laugh: ['😂', '🤣'] };
+          spawnFloatingBurst(rect.left + rect.width / 2, rect.top, emojiMap[b.dataset.rxType] || ['🔥']);
+          haptic(10);
+          toggleEpReaction(epKey, b.dataset.rxType);
+          drawReactions();
+        }));
+      }
+      drawReactions();
+
+      const COLOR_GRADES = [
+        { id: 'normal', label: 'Normal', cls: '' },
+        { id: 'vivid', label: 'Anime+', cls: 'cg-vivid' },
+        { id: 'hdr', label: 'HDR', cls: 'cg-hdr' },
+        { id: 'warm', label: 'Malam', cls: 'cg-warm' },
+        { id: 'bright', label: 'Terang', cls: 'cg-bright' },
+      ];
+      let cgIdx = Math.max(0, COLOR_GRADES.findIndex((c) => c.id === loadJSON(KEYS.colorGrade, 'normal')));
+      const applyColorGrade = (silent = false) => {
+        const box = document.getElementById('watch-aspect-box');
+        if (!box) return;
+        COLOR_GRADES.forEach((c) => { if (c.cls) box.classList.remove(c.cls); });
+        const cur = COLOR_GRADES[cgIdx] || COLOR_GRADES[0];
+        if (cur.cls) box.classList.add(cur.cls);
+        saveJSON(KEYS.colorGrade, cur.id);
+        if (!silent) showToast(`Filter Video: ${cur.label}`);
+      };
+      applyColorGrade(true);
+
+      const openPlayerSettingsSheet = () => {
+        const vid = document.getElementById('watch-video');
+        const aspectBox = document.getElementById('watch-aspect-box');
+        const zoomOn = Boolean(aspectBox?.classList.contains('zoom-fill'));
+        const curCg = COLOR_GRADES[cgIdx] || COLOR_GRADES[0];
+        openBottomSheet({
+          title: 'Kontrol Pemutar',
+          subtitle: `${seriesTitle} · ${epNumStr}`,
+          html: `
+            <div class="space-y-4">
+              <div class="space-y-2">
+                <div class="font-mono-code text-[10px] uppercase text-[#A6A0B8]">Tampilan &amp; Mode</div>
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" id="ps-mini" class="p-2.5 rounded-xl bg-[#09080D] border border-white/10 hover:border-purple-400/50 text-left text-xs text-white font-semibold">🪟 Mini-Player (PiP)</button>
+                  <button type="button" id="ps-cinema" class="p-2.5 rounded-xl border text-left text-xs font-semibold ${state.lightsOff ? 'bg-[#6D28D9]/25 border-purple-400 text-white' : 'bg-[#09080D] border-white/10 text-[#EEEEEE]'}">🌙 Mode Sinema: ${state.lightsOff ? 'ON' : 'OFF'}</button>
+                  <button type="button" id="ps-zoom" class="p-2.5 rounded-xl border text-left text-xs font-semibold ${zoomOn ? 'bg-[#6D28D9]/25 border-purple-400 text-white' : 'bg-[#09080D] border-white/10 text-[#EEEEEE]'}">⛶ Zoom Layar: ${zoomOn ? 'Fill' : 'Fit'}</button>
+                  <button type="button" id="ps-lock" class="p-2.5 rounded-xl bg-[#09080D] border border-white/10 hover:border-purple-400/50 text-left text-xs text-white font-semibold">🔒 Kunci Layar Sentuh</button>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <div class="font-mono-code text-[10px] uppercase text-[#A6A0B8]">Filter Warna Sinematik</div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${COLOR_GRADES.map((c, i) => `<button type="button" data-ps-cg="${i}" class="px-3 py-1.5 rounded-lg border text-xs font-semibold ${i === cgIdx ? 'bg-[#6D28D9]/30 border-purple-400 text-white' : 'bg-[#09080D] border-white/10 text-[#A6A0B8]'}">${c.label}</button>`).join('')}
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <div class="font-mono-code text-[10px] uppercase text-[#A6A0B8]">Putar &amp; Komunitas</div>
+                <div class="grid grid-cols-2 gap-2">
+                  ${w.kind !== 'movie' ? `<button type="button" id="ps-autonext" class="p-2.5 rounded-xl border text-left text-xs font-semibold ${state.autoNext ? 'bg-[#6D28D9]/25 border-purple-400 text-white' : 'bg-[#09080D] border-white/10 text-[#EEEEEE]'}">⏭ Auto-Next: ${state.autoNext ? 'ON' : 'OFF'}</button>` : ''}
+                  <button type="button" id="ps-danmaku" class="p-2.5 rounded-xl border text-left text-xs font-semibold ${danmakuOn ? 'bg-[#6D28D9]/25 border-purple-400 text-white' : 'bg-[#09080D] border-white/10 text-[#EEEEEE]'}">💬 Danmaku: ${danmakuOn ? 'ON' : 'OFF'}</button>
+                  <button type="button" id="ps-sleep" class="p-2.5 rounded-xl border text-left text-xs font-semibold ${sleepMins > 0 ? 'bg-[#6D28D9]/25 border-purple-400 text-white' : 'bg-[#09080D] border-white/10 text-[#EEEEEE]'}">⏱ Sleep Timer: ${sleepMins ? `${sleepMins}m` : 'OFF'}</button>
+                  <button type="button" id="ps-queue" class="p-2.5 rounded-xl bg-[#09080D] border border-white/10 hover:border-purple-400/50 text-left text-xs text-white font-semibold">📋 Antrean (${getWatchQueue().length})</button>
+                  ${vid ? `<button type="button" id="ps-skip-intro" class="p-2.5 rounded-xl bg-[#09080D] border border-amber-400/40 text-left text-xs text-amber-200 font-semibold">⏩ Skip Intro (+85d)</button>` : ''}
+                  ${vid ? `<button type="button" id="ps-speed" class="p-2.5 rounded-xl bg-[#09080D] border border-white/10 text-left text-xs text-white font-semibold">⚡ Kecepatan: ${vid.playbackRate || 1}x</button>` : ''}
+                </div>
+              </div>
+
+              <div class="pt-3 border-t border-white/10 flex flex-wrap gap-2">
+                <button type="button" id="ps-dl" class="btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs">⬇ Unduh</button>
+                <button type="button" id="ps-share" class="btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs">🔗 Bagikan</button>
+                <button type="button" id="ps-report" class="btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs text-rose-300">🚩 Lapor Rusak</button>
+              </div>
+            </div>
+          `,
+          onMount: (body) => {
+            body.querySelector('#ps-mini')?.addEventListener('click', () => {
+              closeBottomSheet();
+              const activeSrv = servers[w.serverIdx] || curSrv;
+              launchMiniPlayer({
+                kind: w.kind, seriesKey: w.seriesKey, seriesTitle,
+                poster: data.poster || w.poster, epParam: w.epParam, epLabel: epNumStr,
+                episodes: w.episodes, resumeSec: elapsedSec, preferredServer: activeSrv?.name || '',
+              }, activeSrv);
+            });
+            body.querySelector('#ps-cinema')?.addEventListener('click', () => {
+              haptic(8); toggleCinemaMode(); openPlayerSettingsSheet();
+            });
+            body.querySelector('#ps-zoom')?.addEventListener('click', () => {
+              haptic(8);
+              const on = document.getElementById('watch-aspect-box')?.classList.toggle('zoom-fill');
+              showToast(on ? 'Zoom layar penuh aktif' : 'Rasio layar normal');
+              openPlayerSettingsSheet();
+            });
+            body.querySelector('#ps-lock')?.addEventListener('click', () => {
+              closeBottomSheet();
+              document.getElementById('touch-lock-banner')?.classList.remove('hidden');
+              showToast('Layar sentuh dikunci');
+            });
+            body.querySelectorAll('[data-ps-cg]').forEach((b) => b.addEventListener('click', () => {
+              haptic(8);
+              cgIdx = parseInt(b.dataset.psCg, 10) || 0;
+              applyColorGrade(false);
+              openPlayerSettingsSheet();
+            }));
+            body.querySelector('#ps-autonext')?.addEventListener('click', () => {
+              state.autoNext = !state.autoNext;
+              saveJSON('7h_v3_autonext', state.autoNext);
+              showToast(state.autoNext ? 'Auto-Next aktif' : 'Auto-Next dimatikan');
+              openPlayerSettingsSheet();
+            });
+            body.querySelector('#ps-danmaku')?.addEventListener('click', () => {
+              danmakuOn = !danmakuOn;
+              saveJSON('7h_v3_danmaku_on', danmakuOn);
+              document.getElementById('danmaku-layer')?.classList.toggle('hidden', !danmakuOn);
+              showToast(danmakuOn ? 'Danmaku aktif' : 'Danmaku dimatikan');
+              openPlayerSettingsSheet();
+            });
+            body.querySelector('#ps-sleep')?.addEventListener('click', () => {
+              const steps = [0, 15, 30, 60];
+              sleepMins = steps[(steps.indexOf(sleepMins) + 1) % steps.length];
+              if (sleepTimeout) { clearTimeout(sleepTimeout); sleepTimeout = null; }
+              if (sleepMins > 0) {
+                showToast(`Sleep timer: ${sleepMins} menit`);
+                sleepTimeout = setTimeout(() => { showToast('Sleep timer habis. Selamat istirahat!'); navigate('home'); }, sleepMins * 60000);
+              } else {
+                showToast('Sleep timer dimatikan');
+              }
+              openPlayerSettingsSheet();
+            });
+            body.querySelector('#ps-queue')?.addEventListener('click', openQueueSheet);
+            body.querySelector('#ps-skip-intro')?.addEventListener('click', () => {
+              if (vid) {
+                haptic(10);
+                vid.currentTime = Math.min(vid.duration || vid.currentTime + 85, vid.currentTime + 85);
+                closeBottomSheet();
+                showToast('Melompati Intro +85 detik');
+              }
+            });
+            body.querySelector('#ps-speed')?.addEventListener('click', () => {
+              if (!vid) return;
+              const speeds = [1, 1.25, 1.5, 2, 0.75];
+              const nextSpd = speeds[(speeds.indexOf(vid.playbackRate || 1) + 1) % speeds.length];
+              vid.playbackRate = nextSpd;
+              showToast(`Kecepatan putar: ${nextSpd}x`);
+              openPlayerSettingsSheet();
+            });
+            body.querySelector('#ps-dl')?.addEventListener('click', () => {
+              closeBottomSheet();
+              const dlEl = document.getElementById('dl-drawer');
+              if (dlEl) { dlEl.classList.remove('hidden'); dlEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+            });
+            body.querySelector('#ps-share')?.addEventListener('click', () => { closeBottomSheet(); shareCurrentEp(); });
+            body.querySelector('#ps-report')?.addEventListener('click', async () => {
+              closeBottomSheet();
+              if (fbDb) {
+                try { await withTimeout(fbDb.collection('broken_reports').add({ kind: w.kind, seriesKey: w.seriesKey, title: seriesTitle, ep: epNumStr, createdAt: Date.now() }), 3000); } catch {}
+              }
+              showToast('Laporan link terkirim! Coba pindah Server 2 sementara.');
+            });
+          },
+        });
+      };
+
+      document.getElementById('btn-player-settings')?.addEventListener('click', openPlayerSettingsSheet);
+
       document.getElementById('comment-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const inp = document.getElementById('comment-inp');
+        const spChk = document.getElementById('comment-spoiler-chk');
         const txt = inp.value.trim();
         if (!txt) return;
-        if (addComment(epKey, txt)) { inp.value = ''; drawComments(); showToast('Komentar terkirim.'); }
+        const isSp = Boolean(spChk?.checked);
+        const created = addComment(epKey, txt, isSp);
+        if (created) {
+          inp.value = '';
+          if (spChk) spChk.checked = false;
+          haptic(10);
+          if (!isSp) spawnDanmaku(`${created.user}: ${txt}`);
+          drawComments();
+          showToast('Komentar terkirim.');
+        }
       });
 
       const lightsBackdrop = document.getElementById('lights-off-backdrop');
       if (lightsBackdrop && state.lightsOff) lightsBackdrop.classList.remove('hidden');
-
-      document.getElementById('btn-lights-off')?.addEventListener('click', (e) => {
-        state.lightsOff = !state.lightsOff;
-        e.currentTarget.classList.toggle('is-on', state.lightsOff);
-        document.getElementById('lights-off-backdrop')?.classList.toggle('hidden', !state.lightsOff);
-        showToast(state.lightsOff ? 'Mode Sinema aktif' : 'Mode Sinema mati');
-      });
-
-      document.getElementById('btn-touch-lock')?.addEventListener('click', () => {
-        document.getElementById('touch-lock-banner')?.classList.remove('hidden');
-        showToast('Layar sentuh dikunci');
-      });
       document.getElementById('btn-unlock-touch')?.addEventListener('click', () => {
         document.getElementById('touch-lock-banner')?.classList.add('hidden');
         showToast('Layar sentuh dibuka');
@@ -2961,6 +4898,12 @@
 
       drawComments();
       updateWatchEpisodeNav();
+      pullEpisodeSocialFromCloud(epKey, () => {
+        if (state.route === 'watch') {
+          drawComments();
+          drawReactions();
+        }
+      });
     } catch (err) {
       root.innerHTML = `<div class="panel-box p-6 space-y-4 max-w-2xl mx-auto"><div class="text-base font-semibold text-white">Gagal memuat player (${esc(err.message)})</div><div class="flex gap-2"><button type="button" id="w-r" class="btn-primary">Coba Lagi</button><button type="button" id="w-b" class="btn-secondary">Kembali</button></div></div>`;
       document.getElementById('w-r').addEventListener('click', () => renderWatchPage());
@@ -3147,7 +5090,8 @@
           <div class="relative h-36 sm:h-48 w-full overflow-hidden" style="background: ${user.banner ? '#0B0A0F' : `linear-gradient(135deg, ${accent}55 0%, #14111D 60%, #0B0A0F 100%)`}">
             ${user.banner ? `<img src="${esc(user.banner)}" alt="Banner profil" class="w-full h-full object-cover" />` : ''}
             <div class="absolute inset-0 bg-gradient-to-t from-[#14111D] via-transparent to-black/25"></div>
-            <label for="inp-banner-file" class="absolute top-3 right-3 btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs bg-black/70 backdrop-blur-sm cursor-pointer">
+            ${Array.from({ length: 8 }).map((_, idx) => `<span class="banner-sparkle" style="left:${10 + idx * 11}%; bottom:${8 + (idx % 3) * 14}px; background:${idx % 2 === 0 ? '#C084FC' : '#FBBF24'}; animation-delay:${idx * 0.42}s"></span>`).join('')}
+            <label for="inp-banner-file" class="absolute top-3 right-3 btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs bg-black/70 backdrop-blur-sm cursor-pointer z-10">
               <i data-lucide="image" class="w-3.5 h-3.5 text-purple-300" aria-hidden="true"></i>
               <span>Ganti Banner</span>
             </label>
@@ -3158,8 +5102,10 @@
             <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-10 sm:-mt-12 relative z-10">
               <div class="flex items-end gap-4">
                 <div class="relative group shrink-0">
-                  <div class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-4 border-[#14111D] shadow-xl flex items-center justify-center font-mono-code text-2xl font-bold text-white" style="background-color:${accent}">
-                    ${user.avatar ? `<img src="${esc(user.avatar)}" alt="${esc(user.username)}" class="w-full h-full object-cover" />` : esc(user.username.slice(0, 2).toUpperCase())}
+                  <div class="${getFrameClass(user.avatarFrame || 'vortex', true)}">
+                    <div class="av-frame-inner w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border-2 border-[#14111D] shadow-xl flex items-center justify-center font-mono-code text-2xl font-bold text-white" style="background-color:${accent}">
+                      ${user.avatar ? `<img src="${esc(user.avatar)}" alt="${esc(user.username)}" class="w-full h-full object-cover" />` : esc(user.username.slice(0, 2).toUpperCase())}
+                    </div>
                   </div>
                   <label for="inp-avatar-file" title="Ganti foto profil dari galeri" class="absolute inset-0 rounded-2xl bg-black/60 opacity-0 group-hover:opacity-100 sm:opacity-0 flex flex-col items-center justify-center text-[10px] font-semibold text-white cursor-pointer transition-opacity">
                     <i data-lucide="camera" class="w-4 h-4 mb-0.5" aria-hidden="true"></i>
@@ -3173,7 +5119,7 @@
 
                 <div class="pb-1 min-w-0">
                   <div class="flex items-center gap-2 flex-wrap">
-                    <h1 class="text-xl sm:text-2xl font-bold text-white truncate">${esc(user.username)}</h1>
+                    <h1 class="text-xl sm:text-2xl font-bold truncate ${getNameStyleClass(user.nameStyle)}">${esc(user.username)}</h1>
                     <span class="px-2 py-0.5 rounded font-mono-code text-[11px] font-semibold text-white" style="background-color:${accent}44; border:1px solid ${accent}">Lv.${rk.level} • ${rk.tier}</span>
                     ${user.provider === 'google' ? `<span class="px-2 py-0.5 rounded bg-white/10 font-mono-code text-[10px] text-[#EEEEEE]">Google</span>` : ''}
                   </div>
@@ -3198,7 +5144,7 @@
                 <span style="color:${accent}">${rk.progress}/100 XP ke Lv.${rk.level + 1}</span>
               </div>
               <div class="w-full h-2 rounded-full bg-white/10 overflow-hidden">
-                <div class="h-full transition-all duration-500 rounded-full" style="width:${rk.progress}%; background-color:${accent}"></div>
+                <div class="h-full transition-all duration-500 rounded-full xp-liquid-bar" style="width:${rk.progress}%; background-color:${accent}"></div>
               </div>
             </div>
 
@@ -3238,6 +5184,156 @@
               <button type="button" id="go-fav" class="btn-primary !text-xs">Favorit (${getFavorites().length})</button>
               <button type="button" id="go-hist" class="btn-secondary !text-xs">Riwayat (${getHistory().length})</button>
               <button type="button" id="go-lb" class="btn-secondary !text-xs">Top XP</button>
+            </div>
+
+            <div class="mt-6 pt-5 border-t border-white/10 space-y-4">
+              <div class="flex items-center justify-between">
+                <span class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Bingkai Avatar Bergerak &amp; Nama Menyala</span>
+                <span class="text-[11px] text-[#A6A0B8]">Kosmetik VIP</span>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="text-xs text-[#A6A0B8]">Pilih Bingkai Avatar</div>
+                <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                  ${AVATAR_FRAMES.map((fr) => {
+                    const activeFr = (user.avatarFrame || 'vortex') === fr.id;
+                    const locked = rk.level < fr.minLv;
+                    return `
+                      <button type="button" ${locked ? 'disabled' : `data-pick-frame="${fr.id}"`} class="shrink-0 px-3 py-2 rounded-xl border text-xs font-medium flex flex-col items-center gap-1.5 ${activeFr ? 'border-purple-400 bg-[#6D28D9]/20 text-white' : locked ? 'border-white/5 bg-[#0B0A0F]/40 text-[#726C85] opacity-50' : 'border-white/10 bg-[#0B0A0F] text-[#EEEEEE] hover:border-white/25'}">
+                        <span class="${fr.cls || 'p-0.5'}">
+                          <span class="av-frame-inner w-8 h-8 rounded-full bg-[#1B1728] flex items-center justify-center font-mono-code text-[10px] font-bold text-white">${esc(user.username.slice(0, 2).toUpperCase())}</span>
+                        </span>
+                        <span>${esc(fr.name)}${locked ? ` (Lv.${fr.minLv})` : ''}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="text-xs text-[#A6A0B8]">Efek Nama Menyala / Gradasi</div>
+                <div class="flex flex-wrap gap-2">
+                  ${NAME_STYLES.map((ns) => {
+                    const activeNs = (user.nameStyle || 'default') === ns.id;
+                    return `
+                      <button type="button" data-pick-namestyle="${ns.id}" class="px-3 py-1.5 rounded-lg border text-xs font-bold ${activeNs ? 'border-purple-400 bg-[#6D28D9]/20' : 'border-white/10 bg-[#0B0A0F] hover:border-white/25'}">
+                        <span class="${ns.cls}">${esc(ns.name)}</span>
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Tema Tampilan Web</span>
+                <span class="text-[11px] text-[#A6A0B8]">Langsung berubah</span>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                ${[
+                  { id: 'purple', name: 'Royal Purple', dot: '#7C3AED' },
+                  { id: 'crimson', name: 'Crimson Blood', dot: '#E11D48' },
+                  { id: 'emerald', name: 'Cyber Emerald', dot: '#10B981' },
+                  { id: 'gold', name: 'Midnight Gold', dot: '#D97706' },
+                  { id: 'amoled', name: 'AMOLED Black', dot: '#18181B' },
+                ].map((th) => {
+                  const activeTh = loadJSON(KEYS.theme, 'purple') === th.id;
+                  return `<button type="button" data-set-theme="${th.id}" class="px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-2 ${activeTh ? 'border-white text-white bg-white/10' : 'border-white/10 text-[#A6A0B8] bg-[#0B0A0F]'}"><span class="w-3 h-3 rounded-full border border-white/25" style="background-color:${th.dot}"></span><span>${th.name}</span></button>`;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Lencana &amp; Gelar Komentar</span>
+                <span class="text-[11px] text-[#A6A0B8]">Klik untuk pasang gelar</span>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                ${getUnlockedBadges().map((b) => {
+                  const equipped = user.titleBadge === b.title;
+                  return `
+                    <button type="button" ${b.unlocked ? `data-equip-badge="${esc(b.title)}"` : 'disabled'} class="p-2.5 rounded-lg border text-left transition-colors ${equipped ? 'border-amber-400 bg-amber-500/15' : b.unlocked ? 'border-white/12 bg-[#0B0A0F] hover:border-purple-400/50' : 'border-white/5 bg-[#0B0A0F]/40 opacity-45'}">
+                      <div class="flex items-center justify-between gap-1">
+                        <span class="text-base">${b.icon}</span>
+                        ${equipped ? `<span class="font-mono-code text-[9px] text-amber-300 font-bold">DIPAKAI</span>` : ''}
+                      </div>
+                      <div class="text-xs font-bold text-white mt-1 truncate">${esc(b.title)}</div>
+                      <div class="text-[10px] text-[#A6A0B8] line-clamp-1">${esc(b.desc)}</div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="mt-6 pt-5 border-t border-white/10 space-y-3.5">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="font-mono-code text-xs uppercase text-purple-300 font-semibold">7Heavenly Wrapped · Analitik</span>
+                <button type="button" id="btn-share-id-card" class="btn-primary !min-h-[30px] !py-0.5 !px-3 !text-[11px]">🪪 Kartu VIP (PNG)</button>
+              </div>
+              ${(() => {
+                const hList = getHistory();
+                const totalMin = Math.max(1, Math.round(hList.reduce((acc, x) => acc + (Number(x.watchedSeconds) || 0), 0) / 60));
+                const counts = { anime: 0, donghua: 0, movie: 0, tv: 0 };
+                hList.forEach((x) => { if (counts[x.kind] !== undefined) counts[x.kind]++; });
+                const sumC = Math.max(1, counts.anime + counts.donghua + counts.movie + counts.tv);
+                const bars = [
+                  { name: 'Donghua', pct: Math.round((counts.donghua / sumC) * 100), col: '#A855F7' },
+                  { name: 'Anime', pct: Math.round((counts.anime / sumC) * 100), col: '#38BDF8' },
+                  { name: 'Film', pct: Math.round((counts.movie / sumC) * 100), col: '#F59E0B' },
+                  { name: 'Series', pct: Math.round((counts.tv / sumC) * 100), col: '#10B981' },
+                ];
+                return `
+                  <div class="grid grid-cols-4 gap-2 text-center">
+                    <div class="p-2.5 rounded-lg bg-[#09080D] border border-white/10">
+                      <div class="font-mono-code text-sm sm:text-base font-bold text-white">${st.epsWatched || 0}</div>
+                      <div class="text-[10px] text-[#A6A0B8]">Episode</div>
+                    </div>
+                    <div class="p-2.5 rounded-lg bg-[#09080D] border border-white/10">
+                      <div class="font-mono-code text-sm sm:text-base font-bold text-cyan-300">${totalMin}m</div>
+                      <div class="text-[10px] text-[#A6A0B8]">Durasi</div>
+                    </div>
+                    <div class="p-2.5 rounded-lg bg-[#09080D] border border-white/10">
+                      <div class="font-mono-code text-sm sm:text-base font-bold text-purple-300">🔥 ${getDailyStreak().count}d</div>
+                      <div class="text-[10px] text-[#A6A0B8]">Streak</div>
+                    </div>
+                    <div class="p-2.5 rounded-lg bg-[#09080D] border border-white/10">
+                      <div class="font-mono-code text-sm sm:text-base font-bold text-[#E5C07B]">${getFavorites().length}</div>
+                      <div class="text-[10px] text-[#A6A0B8]">Favorit</div>
+                    </div>
+                  </div>
+                  <div class="space-y-1.5 pt-1">
+                    ${bars.map((b) => `
+                      <div class="flex items-center gap-2 text-[11px]">
+                        <span class="w-16 text-[#A6A0B8] shrink-0">${b.name}</span>
+                        <div class="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                          <div class="h-full rounded-full" style="width:${Math.max(b.pct, hList.length ? 3 : 0)}%; background-color:${b.col}"></div>
+                        </div>
+                        <span class="w-9 text-right font-mono-code text-white">${b.pct}%</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                `;
+              })()}
+            </div>
+
+            <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
+              <div class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Server IDLIX Bebas Iklan &amp; Cadangan Data</div>
+              <form id="idlix-backend-form" class="flex flex-col sm:flex-row gap-2">
+                <input id="inp-idlix-url" type="url" value="${esc(IDLIX_STREAM_CONFIG.getBaseUrl())}" placeholder="https://yahosting.py-ynz.my.id" class="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-[#09080D] border border-white/12 text-xs text-white font-mono-code" />
+                <div class="flex gap-2">
+                  <button type="submit" class="btn-primary !min-h-[38px] !py-1 !px-3.5 !text-xs">Simpan Server</button>
+                  <button type="button" id="btn-ping-idlix" class="btn-secondary !min-h-[38px] !py-1 !px-3 !text-xs">Cek Koneksi</button>
+                </div>
+              </form>
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <button type="button" id="btn-toggle-lowdata" class="btn-secondary !min-h-[36px] !py-1 !px-3.5 !text-xs ${loadJSON(KEYS.lowData, false) ? 'border-emerald-400 text-emerald-300' : ''}">
+                  <span>⚡ Mode Hemat Kuota: ${loadJSON(KEYS.lowData, false) ? 'ON' : 'OFF'}</span>
+                </button>
+                <button type="button" id="btn-export-backup" class="btn-secondary !min-h-[36px] !py-1 !px-3.5 !text-xs">⬇ Backup JSON</button>
+                <label for="inp-import-backup" class="btn-secondary !min-h-[36px] !py-1 !px-3.5 !text-xs cursor-pointer">⬆ Restore JSON</label>
+                <input id="inp-import-backup" type="file" accept="application/json,.json" class="hidden" />
+              </div>
             </div>
 
             <div id="profile-playlists-box" class="mt-6 pt-5 border-t border-white/10 space-y-3">
@@ -3329,13 +5425,109 @@
     document.getElementById('go-hist').addEventListener('click', () => navigate('history'));
     document.getElementById('go-lb')?.addEventListener('click', () => navigate('leaderboard'));
     document.getElementById('btn-new-pl-prof')?.addEventListener('click', () => {
-      const nm = window.prompt('Nama playlist baru:', 'Nonton Weekend');
-      if (nm && nm.trim()) {
-        createPlaylist(nm.trim());
-        showToast('Playlist dibuat!');
+      openBottomSheet({
+        title: 'Buat Playlist Baru',
+        subtitle: 'Kelompokkan anime, donghua, atau film favoritmu',
+        html: `
+          <form id="bs-prof-pl-form" class="space-y-3">
+            <input id="bs-prof-pl-inp" type="text" maxlength="40" placeholder="Misal: Nonton Weekend, Film Perang Indo..." class="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#09080D] border border-white/15 text-sm text-white placeholder:text-[#726C85]" required />
+            <button type="submit" class="btn-primary w-full !justify-center">Simpan Playlist</button>
+          </form>
+        `,
+        onMount: (body) => {
+          const inp = body.querySelector('#bs-prof-pl-inp');
+          setTimeout(() => inp?.focus(), 100);
+          body.querySelector('#bs-prof-pl-form')?.addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            const nm = inp?.value.trim();
+            if (!nm) return;
+            createPlaylist(nm);
+            closeBottomSheet();
+            showToast(`Playlist "${nm}" dibuat!`);
+            renderProfilePage();
+          });
+        },
+      });
+    });
+    root.querySelectorAll('[data-pick-frame]').forEach((b) => {
+      b.addEventListener('click', () => {
+        updateUserProfile({ avatarFrame: b.dataset.pickFrame });
+        spawnFloatingBurst(window.innerWidth / 2, 180, ['✨', '💫']);
+        showToast('Bingkai avatar diperbarui!');
         renderProfilePage();
+      });
+    });
+
+    root.querySelectorAll('[data-pick-namestyle]').forEach((b) => {
+      b.addEventListener('click', () => {
+        updateUserProfile({ nameStyle: b.dataset.pickNamestyle });
+        showToast('Gaya nama menyala diperbarui!');
+        renderProfilePage();
+      });
+    });
+
+    root.querySelectorAll('[data-set-theme]').forEach((b) => {
+      b.addEventListener('click', () => {
+        applySavedTheme(b.dataset.setTheme);
+        showToast(`Tema ${b.textContent.trim()} aktif!`);
+        renderProfilePage();
+      });
+    });
+
+    root.querySelectorAll('[data-equip-badge]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const nextTitle = user.titleBadge === b.dataset.equipBadge ? '' : b.dataset.equipBadge;
+        updateUserProfile({ titleBadge: nextTitle });
+        showToast(nextTitle ? `Gelar "${nextTitle}" dipasang!` : 'Gelar dilepas.');
+        renderProfilePage();
+      });
+    });
+
+    document.getElementById('btn-share-id-card')?.addEventListener('click', () => {
+      haptic(10);
+      openMemberIdCardSheet(user, st, rk);
+    });
+
+    document.getElementById('idlix-backend-form')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const raw = document.getElementById('inp-idlix-url')?.value.trim().replace(/\/+$/, '');
+      if (!raw || !raw.startsWith('http')) { showToast('Masukkan URL server http/https yang valid.'); return; }
+      saveJSON('7h_v3_idlix_backend', raw);
+      apiCache.clear();
+      showToast('Server IDLIX disimpan!');
+    });
+
+    document.getElementById('btn-ping-idlix')?.addEventListener('click', async () => {
+      const base = IDLIX_STREAM_CONFIG.getBaseUrl();
+      showToast('Mengecek server IDLIX...');
+      try {
+        const res = await fetchJsonWithTimeout(`${base}/api/idlix/health`, 6000, 'Offline');
+        if (res && res.status) showToast(`Server IDLIX Online! (${res.base_url || base})`);
+        else showToast('Server merespons tapi status belum aktif.');
+      } catch {
+        showToast('Server IDLIX belum aktif. Jalankan idlix_server.py dulu.');
       }
     });
+
+    document.getElementById('btn-toggle-lowdata')?.addEventListener('click', () => {
+      haptic(8);
+      const next = !loadJSON(KEYS.lowData, false);
+      applyLowDataMode(next);
+      showToast(next ? 'Mode Hemat Kuota & Baterai aktif' : 'Animasi penuh diaktifkan');
+      renderProfilePage();
+    });
+
+    document.getElementById('btn-export-backup')?.addEventListener('click', () => {
+      haptic(10);
+      exportAccountBackupJSON();
+    });
+
+    document.getElementById('inp-import-backup')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      importAccountBackupFile(file, () => renderProfilePage());
+    });
+
     root.querySelectorAll('[data-pl-open-id]').forEach((b) => {
       b.addEventListener('click', () => openDetail(b.dataset.plOpenK, b.dataset.plOpenId, b.dataset.plOpenT));
     });
@@ -3363,10 +5555,10 @@
     const user = getSession();
     const rk = getRank(getStats().xp);
     if (user) {
-      const av = user.avatar
-        ? `<img src="${esc(user.avatar)}" alt="" class="w-7 h-7 rounded-full object-cover shrink-0" />`
-        : `<span class="w-7 h-7 rounded-full text-[11px] font-bold text-white flex items-center justify-center shrink-0" style="background-color:${esc(user.accent || '#6D28D9')}">${esc(user.username.slice(0, 2).toUpperCase())}</span>`;
-      btn.innerHTML = `${av}<span class="hidden sm:inline max-w-[80px] truncate">${esc(user.username)}</span><span class="hidden sm:inline font-mono-code text-[10px] text-purple-300">Lv.${rk.level}</span>`;
+      const topFrame = getFrameClass(user.avatarFrame || 'vortex', false);
+      const topNameCls = getNameStyleClass(user.nameStyle || 'default');
+      const av = `<span class="${topFrame} shrink-0"><span class="av-frame-inner w-6 h-6 rounded-full text-[10px] font-bold text-white flex items-center justify-center" style="background-color:${esc(user.accent || '#6D28D9')}">${user.avatar ? `<img src="${esc(user.avatar)}" alt="" class="w-full h-full object-cover" />` : esc(user.username.slice(0, 2).toUpperCase())}</span></span>`;
+      btn.innerHTML = `${av}<span class="hidden sm:inline max-w-[88px] truncate font-semibold ${topNameCls}">${esc(user.username)}</span><span class="hidden sm:inline font-mono-code text-[10px] text-purple-300">Lv.${rk.level}</span>`;
       btn.onclick = () => navigate('profile');
     } else {
       btn.innerHTML = `<span class="w-7 h-7 rounded-full bg-[#6D28D9]/35 border border-purple-400/40 flex items-center justify-center text-purple-200"><i data-lucide="user" class="w-3.5 h-3.5" aria-hidden="true"></i></span><span class="hidden sm:inline">Masuk</span>`;
@@ -3563,6 +5755,7 @@
 
   document.getElementById('btn-notif').addEventListener('click', (e) => {
     e.stopPropagation();
+    e.currentTarget.querySelector('.notif-unread-dot')?.remove();
     document.getElementById('notif-popover').classList.toggle('hidden');
   });
   document.addEventListener('click', (e) => {
@@ -3576,6 +5769,135 @@
     const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
     bar.style.transform = `scaleX(${Math.min(1, window.scrollY / max)})`;
   }, { passive: true });
+
+  // === COMMAND PALETTE (SPOTLIGHT) & FLOATING QUICK FAB ===
+  function closeCommandPalette() {
+    document.getElementById('7h-cmd-backdrop')?.classList.remove('open');
+  }
+
+  function openCommandPalette() {
+    haptic(8);
+    let bd = document.getElementById('7h-cmd-backdrop');
+    if (!bd) {
+      bd = document.createElement('div');
+      bd.id = '7h-cmd-backdrop';
+      bd.innerHTML = `<div id="7h-cmd-box" role="dialog" aria-modal="true"></div>`;
+      bd.addEventListener('click', (e) => { if (e.target === bd) closeCommandPalette(); });
+      document.body.appendChild(bd);
+    }
+    const actions = [
+      { icon: '🏠', label: 'Beranda', hint: 'Home', run: () => navigate('home') },
+      { icon: '🎬', label: 'Katalog Film & Indonesia', hint: 'Film', run: () => navigate('film') },
+      { icon: '🐉', label: 'Katalog Donghua 3D', hint: 'Donghua', run: () => navigate('donghua') },
+      { icon: '⚡', label: 'Katalog Anime Jepang', hint: 'Anime', run: () => navigate('anime') },
+      { icon: '📺', label: 'Katalog TV Series', hint: 'Series', run: () => navigate('series') },
+      { icon: '📅', label: 'Jadwal Rilis Mingguan', hint: 'Jadwal', run: () => navigate('schedule') },
+      { icon: '👥', label: 'Nonton Bareng (Watch Party)', hint: 'Nobar', run: () => navigate('party') },
+      { icon: '📋', label: `Buka Antrean Tontonan (${getWatchQueue().length})`, hint: 'Queue', run: () => openQueueSheet() },
+      { icon: '🏆', label: 'Leaderboard Top EXP', hint: 'Rank', run: () => navigate('leaderboard') },
+      { icon: '🎲', label: 'Acak / Gacha Tontonan', hint: 'Random', run: () => {
+        const pick = CATALOG_INDEX[Math.floor(Math.random() * CATALOG_INDEX.length)];
+        if (pick) { showToast(`Gacha: ${pick.title}`); pick.kind === 'donghua' ? openDetail('donghua', pick.query, pick.title) : openAnimeByQuery(pick.query); }
+      } },
+      { icon: '👤', label: 'Profil, Bingkai & Tema', hint: 'Profil', run: () => navigate('profile') },
+    ];
+    const box = document.getElementById('7h-cmd-box');
+    box.innerHTML = `
+      <form id="cmd-search-form" class="flex items-center gap-2.5 px-4 py-3 border-b border-white/10">
+        <span class="text-purple-300 text-sm">⌘</span>
+        <input id="cmd-inp" type="search" placeholder="Ketik judul film/anime atau pilih menu cepat..." class="flex-1 bg-transparent text-sm text-white placeholder:text-[#726C85] outline-none" />
+        <button type="button" id="cmd-close-x" class="text-xs text-[#A6A0B8] hover:text-white px-2 py-0.5 rounded bg-white/5">ESC</button>
+      </form>
+      <div id="cmd-list" class="max-h-[58vh] overflow-y-auto p-2 space-y-1"></div>
+    `;
+
+    const inp = document.getElementById('cmd-inp');
+    const listEl = document.getElementById('cmd-list');
+    const drawList = (filter = '') => {
+      const f = filter.trim().toLowerCase();
+      const matched = f ? actions.filter((a) => a.label.toLowerCase().includes(f) || a.hint.toLowerCase().includes(f)) : actions;
+      const searchRow = f ? `
+        <button type="button" id="cmd-live-q" class="w-full px-3 py-2.5 rounded-xl bg-[#6D28D9]/25 border border-purple-400/40 text-left flex items-center justify-between text-xs text-white font-semibold">
+          <span>🔍 Cari live "${esc(filter)}" di semua katalog</span>
+          <span class="font-mono-code text-[10px] text-purple-200">ENTER</span>
+        </button>
+      ` : '';
+      listEl.innerHTML = searchRow + matched.map((a, idx) => `
+        <button type="button" data-cmd-idx="${idx}" class="w-full px-3 py-2.5 rounded-xl hover:bg-white/5 text-left flex items-center justify-between gap-2 text-xs text-[#EEEEEE] transition-colors">
+          <span class="flex items-center gap-2.5 truncate"><span>${a.icon}</span><span class="truncate">${esc(a.label)}</span></span>
+          <span class="font-mono-code text-[10px] text-[#726C85] shrink-0">${esc(a.hint)}</span>
+        </button>
+      `).join('');
+      listEl.querySelector('#cmd-live-q')?.addEventListener('click', () => {
+        closeCommandPalette();
+        pushSearchHistory(filter);
+        navigate('search', { query: filter });
+      });
+      listEl.querySelectorAll('[data-cmd-idx]').forEach((b) => b.addEventListener('click', () => {
+        const act = matched[parseInt(b.dataset.cmdIdx, 10)];
+        closeCommandPalette();
+        if (act) act.run();
+      }));
+    };
+
+    drawList('');
+    inp.addEventListener('input', (e) => drawList(e.target.value));
+    document.getElementById('cmd-search-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = inp.value.trim();
+      if (!val) return;
+      closeCommandPalette();
+      pushSearchHistory(val);
+      navigate('search', { query: val });
+    });
+    document.getElementById('cmd-close-x').addEventListener('click', closeCommandPalette);
+    requestAnimationFrame(() => {
+      bd.classList.add('open');
+      setTimeout(() => inp.focus(), 80);
+    });
+  }
+
+  function mountFloatingQuickHub() {
+    if (document.getElementById('7h-fab-cluster')) return;
+    const fab = document.createElement('div');
+    fab.id = '7h-fab-cluster';
+    fab.innerHTML = `
+      <button type="button" id="7h-scroll-top-btn" aria-label="Kembali ke atas" title="Kembali ke atas" class="fab-pill is-hidden">↑</button>
+      <button type="button" id="7h-cmd-fab-btn" aria-label="Menu Cepat" title="Pencarian & Menu Cepat (Ctrl+K)" class="fab-pill text-sm">⌘</button>
+    `;
+    document.body.appendChild(fab);
+    document.getElementById('7h-scroll-top-btn').addEventListener('click', () => {
+      haptic(8);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    document.getElementById('7h-cmd-fab-btn').addEventListener('click', openCommandPalette);
+  }
+
+  window.addEventListener('scroll', () => {
+    const btn = document.getElementById('7h-scroll-top-btn');
+    if (btn) btn.classList.toggle('is-hidden', window.scrollY < 380);
+  }, { passive: true });
+
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) || '';
+    const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      openCommandPalette();
+      return;
+    }
+    if (!inField && e.key === '/') {
+      e.preventDefault();
+      openCommandPalette();
+      return;
+    }
+    if (e.key === 'Escape') { closeCommandPalette(); closeBottomSheet(); return; }
+    if (state.route !== 'watch' || inField) return;
+    if (e.key === 'f' || e.key === 'F') document.getElementById('btn-fullscreen-player')?.click();
+    else if (e.key === 'l' || e.key === 'L') { if (state.watch && typeof state.watch._toggleCinema === 'function') state.watch._toggleCinema(); }
+    else if (e.shiftKey && (e.key === 'N' || e.key === 'n')) document.getElementById('btn-next-ep')?.click();
+    else if (e.shiftKey && (e.key === 'P' || e.key === 'p')) document.getElementById('btn-prev-ep')?.click();
+  });
 
   document.addEventListener('fullscreenchange', () => {
     const isFs = Boolean(document.fullscreenElement);
@@ -3597,10 +5919,12 @@
   }
 
   window.addEventListener('popstate', (e) => {
+    const sheetOpen = document.getElementById('7h-sheet-backdrop')?.classList.contains('open');
     const authOpen = document.getElementById('auth-modal')?.classList.contains('open');
     const instOpen = document.getElementById('install-modal')?.classList.contains('open');
     const sideOpen = document.getElementById('sidebar')?.classList.contains('open');
-    if (authOpen || instOpen || sideOpen) {
+    if (sheetOpen || authOpen || instOpen || sideOpen) {
+      closeBottomSheet();
       closeAuthModal();
       closeInstallModal();
       closeMobileSidebar();
@@ -3628,6 +5952,9 @@
   const roomMatch = initHash.match(/^#room-([A-Za-z0-9_-]+)/);
   if (roomMatch && roomMatch[1]) {
     state.roomId = roomMatch[1].toUpperCase();
+    applySavedTheme();
+    applyLowDataMode();
+    mountFloatingQuickHub();
     renderTopProfile();
     icons();
     navigate('party', { roomId: state.roomId });
@@ -3637,8 +5964,23 @@
         window.history.replaceState({ route: 'home' }, '', '#home');
       }
     } catch {}
+    applySavedTheme();
+    applyLowDataMode();
+    recordDailyStreak();
+    mountFloatingQuickHub();
     renderTopProfile();
     icons();
     renderHome();
   }
+
+  window.__7H = Object.freeze({
+    version: '7.0-idlix-adfree',
+    navigate,
+    openCommandPalette,
+    openQueueSheet,
+    closeMiniPlayer,
+    applyAmbientColorFromPoster,
+    exportAccountBackupJSON,
+    getWatchQueue,
+  });
 })();
