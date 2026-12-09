@@ -44,28 +44,7 @@
         transform-origin: center center;
       }
 
-      /* === DISCORD-STYLE ANIMATED AVATAR FRAMES === */
-      @keyframes spinRingSlow { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-      @keyframes pulseNeon { 0%, 100% { box-shadow: 0 0 8px #06B6D4, 0 0 18px rgba(6,182,212,0.55); } 50% { box-shadow: 0 0 14px #38BDF8, 0 0 28px rgba(56,189,248,0.85); } }
-      @keyframes flameFlicker { 0%, 100% { box-shadow: 0 0 10px #F59E0B, 0 0 22px rgba(239,68,68,0.65); } 50% { box-shadow: 0 0 16px #FBBF24, 0 0 30px rgba(245,158,11,0.9); } }
-      @keyframes sakuraGlow { 0%, 100% { box-shadow: 0 0 10px #F472B6, 0 0 20px rgba(244,114,182,0.55); } 50% { box-shadow: 0 0 15px #FB7185, 0 0 26px rgba(251,113,133,0.85); } }
-
-      .av-frame-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px; padding: 3px; }
-      .av-frame-wrap.is-square { border-radius: 1.15rem; }
-      .av-frame-vortex::before {
-        content: ''; position: absolute; inset: -2px; border-radius: inherit;
-        background: conic-gradient(from 0deg, #7C3AED, #EC4899, #38BDF8, #A855F7, #7C3AED);
-        animation: spinRingSlow 3.2s linear infinite; z-index: 0;
-      }
-      .av-frame-flame { animation: flameFlicker 2.2s ease-in-out infinite; background: linear-gradient(135deg, #F59E0B, #EF4444, #FBBF24); }
-      .av-frame-neon { animation: pulseNeon 2s ease-in-out infinite; background: linear-gradient(135deg, #06B6D4, #3B82F6, #22D3EE); }
-      .av-frame-sakura { animation: sakuraGlow 2.6s ease-in-out infinite; background: linear-gradient(135deg, #F472B6, #FDA4AF, #E879F9); }
-      .av-frame-cyber::before {
-        content: ''; position: absolute; inset: -2px; border-radius: inherit;
-        background: conic-gradient(from 90deg, #10B981, #06B6D4, #10B981, transparent, #10B981);
-        animation: spinRingSlow 2.4s linear infinite; z-index: 0;
-      }
-      .av-frame-inner { position: relative; z-index: 1; border-radius: inherit; overflow: hidden; }
+      .av-frame-inner { border-radius: inherit; overflow: hidden; }
 
       /* === CUSTOM GLOWING & GRADIENT USERNAMES === */
       @keyframes auroraText { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
@@ -98,16 +77,7 @@
         animation: liquidFlow 2.2s linear infinite;
       }
 
-      /* === BANNER PARTICLES === */
-      @keyframes floatSparkle {
-        0% { transform: translateY(18px) scale(0.7); opacity: 0; }
-        35% { opacity: 0.9; }
-        100% { transform: translateY(-48px) scale(1.15); opacity: 0; }
-      }
-      .banner-sparkle {
-        position: absolute; width: 5px; height: 5px; border-radius: 9999px;
-        pointer-events: none; animation: floatSparkle 3.6s ease-in-out infinite;
-      }
+
 
       /* === TACTILE SPRING PRESS, CARD SHEEN & HERO KEN BURNS === */
       .poster-card, .landscape-card, .cat-tile, .action-pill, .ep-btn {
@@ -123,6 +93,8 @@
       }
       .poster-card:hover::after { transform: translateX(120%); }
 
+
+
       @keyframes kenBurnsSlow { 0% { transform: scale(1.03); } 100% { transform: scale(1.13); } }
       .hero-ken-burns { animation: kenBurnsSlow 14s ease-in-out infinite alternate; }
       @keyframes staggerRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
@@ -130,7 +102,6 @@
       .hero-stagger-2 { animation: staggerRise 0.45s 0.06s ease both; }
       .hero-stagger-3 { animation: staggerRise 0.5s 0.12s ease both; }
       .hero-stagger-4 { animation: staggerRise 0.55s 0.18s ease both; }
-
       /* === AMBIENT CINEMA GLOW & FLOATING REACTION / CELEBRATION === */
       .ambient-cinema-glow {
         box-shadow: 0 12px 48px -8px rgba(124, 58, 237, 0.42), 0 0 24px rgba(168, 85, 247, 0.22);
@@ -446,43 +417,16 @@
     },
   };
 
-  const MOVIEBOX_STREAM_CONFIG = {
-    defaultBaseUrl: '',
-    timeoutMs: 12000,
-    getBaseUrl() {
-      const saved = String(loadJSON('7h_v3_idlix_backend', '') || '').trim().replace(/\/+$/, '');
-      return saved || this.defaultBaseUrl;
-    },
-    getApiKey() {
-      return String(loadJSON('7h_v3_idlix_key', '') || '').trim();
-    },
-  };
-
-  async function fetchMovieBoxStream({ title, kind = 'movie', season = 1, episode = 1 }) {
-    const base = MOVIEBOX_STREAM_CONFIG.getBaseUrl();
-    if (!base || !title) return null;
-    const key = MOVIEBOX_STREAM_CONFIG.getApiKey();
-    const qs = new URLSearchParams({
-      title: String(title).trim(),
-      kind: kind === 'tv' ? 'tv' : 'movie',
-      season: String(season || 1),
-      episode: String(episode || 1),
-    });
-    if (key) qs.set('key', key);
-    const cacheKey = `mbstream:${base}:${qs.toString()}`;
-    if (apiCache.has(cacheKey)) return apiCache.get(cacheKey);
-    try {
-      const res = await fetchJsonWithTimeout(
-        `${base}/api/moviebox/stream?${qs.toString()}`,
-        MOVIEBOX_STREAM_CONFIG.timeoutMs,
-        'MovieBox stream error'
-      );
-      if (res && res.stream_url) {
-        apiCache.set(cacheKey, res);
-        return res;
-      }
-    } catch {}
-    return null;
+  function buildXyureiServers({ id, kind = 'movie', season = 1, episode = 1 }) {
+    const servers = [];
+    for (let srv = 1; srv <= 4; srv++) {
+      servers.push({
+        name: srv === 1 ? 'Xyurei HD (Server 1)' : `Xyurei Server ${srv}`,
+        url: MOVIE_API_CONFIG.endpoints.playerUrl(id, kind, season, episode, srv),
+        kind: 'iframe',
+      });
+    }
+    return servers;
   }
 
   const MOVIE_GENRES = [
@@ -701,10 +645,8 @@
     { id: 'cyan', name: 'Cyan Electric', cls: 'uname-glow-cyan' },
   ];
 
-  function getFrameClass(frameId, isSquare = false) {
-    const f = AVATAR_FRAMES.find((x) => x.id === frameId);
-    if (!f || !f.cls) return '';
-    return isSquare ? `${f.cls} is-square` : f.cls;
+  function getFrameClass() {
+    return '';
   }
 
   function getNameStyleClass(styleId) {
@@ -4171,30 +4113,12 @@
           parsedEp = Math.max(1, parseInt(parts[1], 10) || 1);
         }
         data = { title: w.seriesTitle, poster: w.poster };
-        servers = [
-          { name: 'Server 1 (HD)', url: MOVIE_API_CONFIG.endpoints.playerUrl(w.seriesKey, w.kind, parsedSeason, parsedEp, 1), kind: 'iframe' },
-          { name: 'Server 2 (Backup)', url: MOVIE_API_CONFIG.endpoints.playerUrl(w.seriesKey, w.kind, parsedSeason, parsedEp, 2), kind: 'iframe' },
-        ];
-        if (MOVIEBOX_STREAM_CONFIG.getBaseUrl()) {
-          try {
-            const mbClean = await fetchMovieBoxStream({
-              title: w.seriesTitle,
-              kind: w.kind,
-              season: parsedSeason,
-              episode: parsedEp,
-            });
-            if (mbClean && mbClean.stream_url) {
-              data.m3u8_url = mbClean.stream_url;
-              if (mbClean.subtitle_url) data.subtitle_url = mbClean.subtitle_url;
-              servers.unshift({
-                name: 'MovieBox Direct',
-                url: mbClean.stream_url,
-                subtitle: mbClean.subtitle_url || '',
-                kind: 'hls',
-              });
-            }
-          } catch {}
-        }
+        servers = buildXyureiServers({
+          id: w.seriesKey,
+          kind: w.kind,
+          season: parsedSeason,
+          episode: parsedEp,
+        });
       } else {
         const path = w.kind === 'donghua' ? API_CONFIG.endpoints.donghuaStream(w.seriesKey, w.epParam) : API_CONFIG.endpoints.animeStream(w.epParam);
         data = await apiGet(path);
@@ -5092,7 +5016,6 @@
           <div class="relative h-36 sm:h-48 w-full overflow-hidden" style="background: ${user.banner ? '#0B0A0F' : `linear-gradient(135deg, ${accent}55 0%, #14111D 60%, #0B0A0F 100%)`}">
             ${user.banner ? `<img src="${esc(user.banner)}" alt="Banner profil" class="w-full h-full object-cover" />` : ''}
             <div class="absolute inset-0 bg-gradient-to-t from-[#14111D] via-transparent to-black/25"></div>
-            ${Array.from({ length: 8 }).map((_, idx) => `<span class="banner-sparkle" style="left:${10 + idx * 11}%; bottom:${8 + (idx % 3) * 14}px; background:${idx % 2 === 0 ? '#C084FC' : '#FBBF24'}; animation-delay:${idx * 0.42}s"></span>`).join('')}
             <label for="inp-banner-file" class="absolute top-3 right-3 btn-secondary !min-h-[34px] !py-1 !px-3 !text-xs bg-black/70 backdrop-blur-sm cursor-pointer z-10">
               <i data-lucide="image" class="w-3.5 h-3.5 text-purple-300" aria-hidden="true"></i>
               <span>Ganti Banner</span>
@@ -5186,45 +5109,6 @@
               <button type="button" id="go-fav" class="btn-primary !text-xs">Favorit (${getFavorites().length})</button>
               <button type="button" id="go-hist" class="btn-secondary !text-xs">Riwayat (${getHistory().length})</button>
               <button type="button" id="go-lb" class="btn-secondary !text-xs">Top XP</button>
-            </div>
-
-            <div class="mt-6 pt-5 border-t border-white/10 space-y-4">
-              <div class="flex items-center justify-between">
-                <span class="font-mono-code text-xs uppercase text-purple-300 font-semibold">Bingkai Avatar Bergerak &amp; Nama Menyala</span>
-                <span class="text-[11px] text-[#A6A0B8]">Kosmetik VIP</span>
-              </div>
-
-              <div class="space-y-1.5">
-                <div class="text-xs text-[#A6A0B8]">Pilih Bingkai Avatar</div>
-                <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                  ${AVATAR_FRAMES.map((fr) => {
-                    const activeFr = (user.avatarFrame || 'vortex') === fr.id;
-                    const locked = rk.level < fr.minLv;
-                    return `
-                      <button type="button" ${locked ? 'disabled' : `data-pick-frame="${fr.id}"`} class="shrink-0 px-3 py-2 rounded-xl border text-xs font-medium flex flex-col items-center gap-1.5 ${activeFr ? 'border-purple-400 bg-[#6D28D9]/20 text-white' : locked ? 'border-white/5 bg-[#0B0A0F]/40 text-[#726C85] opacity-50' : 'border-white/10 bg-[#0B0A0F] text-[#EEEEEE] hover:border-white/25'}">
-                        <span class="${fr.cls || 'p-0.5'}">
-                          <span class="av-frame-inner w-8 h-8 rounded-full bg-[#1B1728] flex items-center justify-center font-mono-code text-[10px] font-bold text-white">${esc(user.username.slice(0, 2).toUpperCase())}</span>
-                        </span>
-                        <span>${esc(fr.name)}${locked ? ` (Lv.${fr.minLv})` : ''}</span>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              </div>
-
-              <div class="space-y-1.5">
-                <div class="text-xs text-[#A6A0B8]">Efek Nama Menyala / Gradasi</div>
-                <div class="flex flex-wrap gap-2">
-                  ${NAME_STYLES.map((ns) => {
-                    const activeNs = (user.nameStyle || 'default') === ns.id;
-                    return `
-                      <button type="button" data-pick-namestyle="${ns.id}" class="px-3 py-1.5 rounded-lg border text-xs font-bold ${activeNs ? 'border-purple-400 bg-[#6D28D9]/20' : 'border-white/10 bg-[#0B0A0F] hover:border-white/25'}">
-                        <span class="${ns.cls}">${esc(ns.name)}</span>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              </div>
             </div>
 
             <div class="mt-6 pt-5 border-t border-white/10 space-y-3">
