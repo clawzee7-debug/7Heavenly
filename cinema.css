@@ -137,3 +137,64 @@
 .top-exp-avatar { display: grid; place-items: center; width: clamp(2rem, 8vw, 3rem); aspect-ratio: 1; background: #35234f; border-radius: 50%; font-weight: 700; }
 .top-exp-rank, .top-exp-score { color: var(--purple-soft); font: 600 .75rem/1.3 'JetBrains Mono', monospace; }
 .top-exp-slot[data-rank='1'] :is(.top-exp-rank, .top-exp-score) { color: var(--gold); }
+
+/* ==========================================================================
+   TAHAP 1 — Hero sinematik & kartu poster (CSS-only, aman buat HP)
+   Semua animasi mati otomatis di prefers-reduced-motion & low-data-mode.
+   ========================================================================== */
+
+/* ---- HERO ---- */
+#hero-banner { min-height: 330px; border-radius: 0 0 22px 22px; isolation: isolate; }
+@media (min-width: 640px) { #hero-banner { min-height: 430px; border-radius: 22px; } }
+#hero-banner .hero-overlay {
+  background:
+    linear-gradient(0deg, #0c0a12 2%, #0c0a12d9 34%, #0c0a1233 68%, transparent 100%),
+    linear-gradient(90deg, #0c0a12e6 0%, #0c0a1299 45%, transparent 85%),
+    radial-gradient(ellipse 70% 55% at 85% 12%, #8d58e633, transparent 70%);
+}
+#hero-banner h1 {
+  font-size: clamp(1.7rem, 7.2vw, 2.9rem); line-height: 1.04;
+  text-shadow: 0 2px 18px #000000b3, 0 0 32px #8d58e640;
+}
+#hero-banner .hero-kicker { text-shadow: 0 1px 8px #000000a0; }
+#hero-watch {
+  background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+  box-shadow: 0 6px 22px -4px #8b5cf6aa, inset 0 1px 0 #ffffff40;
+  transition: transform .2s var(--ease), box-shadow .2s ease;
+}
+#hero-watch:hover { transform: translateY(-2px); box-shadow: 0 10px 28px -4px #a78bfacc, inset 0 1px 0 #ffffff55; }
+#hero-watch:active { transform: scale(.96); }
+#hero-detail { border: 1px solid #ffffff2e; }
+[data-hdot][aria-current="true"] { box-shadow: 0 0 10px #a78bfa; }
+
+/* ---- KARTU POSTER ---- */
+.poster-card { position: relative; border-color: #ffffff12; }
+.poster-card > div:first-child::before {            /* tombol play muncul pas hover/fokus */
+  content: '▶'; position: absolute; left: 50%; top: 46%; z-index: 5;
+  width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 9999px;
+  display: grid; place-items: center; padding-left: 3px; font-size: 16px; color: #fff;
+  background: #7c3aedd9; border: 1px solid #ddd6fe80; backdrop-filter: blur(4px);
+  box-shadow: 0 0 26px #a78bfa99;
+  opacity: 0; transform: scale(.7); pointer-events: none;
+  transition: opacity .22s ease, transform .25s var(--ease);
+}
+.poster-card:focus-visible > div:first-child::before { opacity: 1; transform: scale(1); }
+.poster-card h3 { transition: color .2s ease; }
+.poster-card:focus-visible h3 { color: #ddd6fe; }
+@media (hover: hover) and (pointer: fine) {
+  .poster-card:hover { border-color: #a78bfa8c; box-shadow: 0 14px 34px -12px #7c3aedaa, 0 0 0 1px #a78bfa40; }
+  .poster-card:hover > div:first-child::before { opacity: 1; transform: scale(1); }
+  .poster-card:hover h3 { color: #ddd6fe; }
+}
+
+/* ---- JUDUL SECTION ---- */
+.sec-bar { width: 4px; height: 1.15rem; border-radius: 4px; background: linear-gradient(180deg, #c4b5fd, #7c3aed); box-shadow: 0 0 12px #8b5cf6aa; }
+
+/* ---- SKELETON: shimmer halus ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton { background-image: linear-gradient(100deg, transparent 30%, #ffffff0d 50%, transparent 70%); background-size: 220% 100%; animation: sk-shimmer 1.5s linear infinite; }
+  @keyframes sk-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+  #hero-watch { animation: hero-pulse 2.8s ease-in-out infinite; }
+  @keyframes hero-pulse { 50% { box-shadow: 0 6px 30px -2px #a78bfacc, inset 0 1px 0 #ffffff40; } }
+}
+body.low-data-mode #hero-watch, body.low-data-mode .skeleton { animation: none !important; }
