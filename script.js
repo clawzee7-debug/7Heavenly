@@ -2911,6 +2911,7 @@
     if (route === 'watch') closeMiniPlayer();
     document.body.classList.toggle('watch-mode', route === 'watch');
     state.route = route;
+    if (route !== 'detail' && route !== 'watch') document.documentElement.style.setProperty('--7h-ambient-rgb', '124, 58, 237');
     setActiveSidebar(route);
 
     if (!fromPop && window.history && typeof window.history.pushState === 'function') {
@@ -3632,6 +3633,207 @@
     }
   }
 
+  // ===== TAHAP 5: governor performa, aura kursor, magnetic button =====
+  const fxLite = () => document.body.classList.contains('low-data-mode') || document.body.classList.contains('fx-lite');
+
+  (() => {
+    // Governor: kalau perangkat lemah / FPS rendah, efek berat dimatikan otomatis (tersimpan 7 hari)
+    try {
+      if (/[?&]fx=full\b/.test(window.location.search)) localStorage.removeItem('7h_fx');
+      const saved = Number(localStorage.getItem('7h_fx') || 0);
+      if (saved && Date.now() - saved < 7 * 864e5) { document.body.classList.add('fx-lite'); return; }
+      const weak = (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
+      if (weak) { document.body.classList.add('fx-lite'); return; }
+      setTimeout(() => {
+        let n = 0, t0 = 0, aborted = false;
+        const onVis = () => { if (document.hidden) aborted = true; };
+        document.addEventListener('visibilitychange', onVis);
+        const tick = (t) => {
+          if (aborted) return;
+          if (!t0) t0 = t;
+          n++;
+          if (t - t0 < 2500) { requestAnimationFrame(tick); return; }
+          document.removeEventListener('visibilitychange', onVis);
+          const fps = n / ((t - t0) / 1000);
+          if (fps < 38) { document.body.classList.add('fx-lite'); try { localStorage.setItem('7h_fx', String(Date.now())); } catch {} }
+        };
+        requestAnimationFrame(tick);
+      }, 2400);
+    } catch {}
+  })();
+
+  (() => {
+    if (!window.matchMedia || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    // Aura cahaya mengikuti kursor (desktop)
+    const aura = document.createElement('div');
+    aura.id = 'cursor-aura';
+    aura.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(aura);
+    let tx = 0, ty = 0, x = 0, y = 0, running = false;
+    const loop = () => {
+      x += (tx - x) * 0.14; y += (ty - y) * 0.14;
+      aura.style.transform = `translate3d(${x - 160}px, ${y - 160}px, 0)`;
+      if (Math.abs(tx - x) + Math.abs(ty - y) > 0.5 && aura.isConnected) requestAnimationFrame(loop); else running = false;
+    };
+    document.addEventListener('pointermove', (e) => {
+      if (fxLite()) return;
+      tx = e.clientX; ty = e.clientY; aura.classList.add('on');
+      if (!running) { running = true; requestAnimationFrame(loop); }
+      // Magnetic: tombol utama hero tertarik halus ke kursor
+      const b = e.target && e.target.closest ? e.target.closest('#hero-watch') : null;
+      const hw = document.getElementById('hero-watch');
+      if (b) {
+        const r = b.getBoundingClientRect();
+        b.style.translate = `${((e.clientX - r.left - r.width / 2) * 0.12).toFixed(1)}px ${((e.clientY - r.top - r.height / 2) * 0.18).toFixed(1)}px`;
+      } else if (hw && hw.style.translate) hw.style.translate = '';
+    }, { passive: true });
+    document.documentElement.addEventListener('pointerleave', () => aura.classList.remove('on'));
+  })();
+
+  // ===== TAHAP 3: partikel hero (canvas ringan) + tilt kartu =====
+  function mountHeroParticles(box) {
+    if (!box || reducedMotion || fxLite()) return;
+    box.querySelectorAll('canvas.hero-particles').forEach((c) => c.remove());
+    const cv = document.createElement('canvas');
+    cv.className = 'hero-particles';
+    cv.setAttribute('aria-hidden', 'true');
+    box.appendChild(cv);
+    const ctx = cv.getContext('2d');
+    if (!ctx) { cv.remove(); return; }
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let w = 0, h = 0, visible = true, last = 0;
+    const resize = () => {
+      w = box.clientWidth; h = box.clientHeight;
+      cv.width = Math.max(1, Math.floor(w * dpr)); cv.height = Math.max(1, Math.floor(h * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    const count = w < 640 ? 26 : 46;
+    const cols = ['196,181,253', '167,139,250', '255,207,138', '255,255,255'];
+    const mk = (init) => ({
+      x: Math.random() * w, y: init ? Math.random() * h : h + 8,
+      r: 0.6 + Math.random() * 1.9, vy: 6 + Math.random() * 16, vx: (Math.random() - 0.5) * 8,
+      ph: Math.random() * 6.28, c: cols[(Math.random() * cols.length) | 0], a: 0.25 + Math.random() * 0.6,
+    });
+    const ps = Array.from({ length: count }, () => mk(true));
+    let io = null;
+    if ('IntersectionObserver' in window) { io = new IntersectionObserver((en) => { visible = en[0].isIntersecting; }); io.observe(box); }
+    const ro = ('ResizeObserver' in window) ? new ResizeObserver(resize) : null;
+    if (ro) ro.observe(box);
+    const stop = () => { if (io) io.disconnect(); if (ro) ro.disconnect(); };
+    const frame = (t) => {
+      if (!cv.isConnected || fxLite()) { stop(); return; }
+      requestAnimationFrame(frame);
+      if (!visible || document.hidden) { last = t; return; }
+      const dt = Math.min(0.05, (t - (last || t)) / 1000); last = t;
+      ctx.clearRect(0, 0, w, h);
+      for (const p of ps) {
+        p.y -= p.vy * dt; p.x += (p.vx + Math.sin(t / 1400 + p.ph) * 6) * dt;
+        if (p.y < -8 || p.x < -8 || p.x > w + 8) Object.assign(p, mk(false));
+        const tw = 0.55 + 0.45 * Math.sin(t / 500 + p.ph);
+        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 4);
+        g.addColorStop(0, `rgba(${p.c},${(p.a * tw).toFixed(3)})`); g.addColorStop(1, `rgba(${p.c},0)`);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * 4, 0, 6.2832); ctx.fill();
+      }
+    };
+    requestAnimationFrame(frame);
+  }
+
+  (() => {
+    if (!window.matchMedia || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    let cur = null;
+    const reset = () => { if (cur) { cur.style.removeProperty('--rx'); cur.style.removeProperty('--ry'); cur = null; } };
+    document.addEventListener('pointermove', (e) => {
+      if (reducedMotion || fxLite()) return;
+      const card = e.target && e.target.closest ? e.target.closest('.poster-card') : null;
+      if (!card) { reset(); return; }
+      if (cur && cur !== card) reset();
+      cur = card;
+      const r = card.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width - 0.5, py = (e.clientY - r.top) / r.height - 0.5;
+      card.style.setProperty('--ry', `${(px * 9).toFixed(2)}deg`);
+      card.style.setProperty('--rx', `${(-py * 9).toFixed(2)}deg`);
+    }, { passive: true });
+    document.addEventListener('pointerleave', reset, true);
+  })();
+
+  // ===== TAHAP 4: intro, reveal elegan, spotlight kartu, parallax hero, ripple =====
+  (() => {
+    const lite = () => reducedMotion || fxLite();
+
+    // 1) Intro logo (sekali per sesi, bisa di-tap buat skip)
+    try {
+      if (!lite() && !sessionStorage.getItem('7h_intro_seen') && !/^#room-/.test(window.location.hash || '')) {
+        sessionStorage.setItem('7h_intro_seen', '1');
+        const sp = document.createElement('div');
+        sp.id = 'intro-splash';
+        sp.setAttribute('aria-hidden', 'true');
+        sp.innerHTML = '<div class="is-orb"></div><div class="is-logo"><span class="is-7">7</span><span class="is-word">HEAVENLY</span></div><div class="is-tag">Enter The World Beyond Imagination.</div><div class="is-line"></div>';
+        document.body.appendChild(sp);
+        const kill = () => { if (!sp.isConnected) return; sp.classList.add('is-out'); setTimeout(() => sp.remove(), 650); };
+        sp.addEventListener('click', kill);
+        setTimeout(kill, 1900);
+      }
+    } catch {}
+
+    // 2) Reveal per section saat di-scroll
+    if ('IntersectionObserver' in window && 'MutationObserver' in window) {
+      const io = new IntersectionObserver((ents) => {
+        ents.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('rv-in'); io.unobserve(en.target); } });
+      }, { rootMargin: '0px 0px -8% 0px', threshold: 0.06 });
+      const scan = () => {
+        if (lite()) return;
+        const root = document.getElementById('app-content');
+        if (!root) return;
+        let i = 0;
+        root.querySelectorAll('section:not(#hero-banner):not([data-rv])').forEach((sec) => {
+          sec.dataset.rv = '1';
+          sec.classList.add('rv');
+          sec.style.setProperty('--rvd', `${Math.min(i++, 4) * 70}ms`);
+          io.observe(sec);
+        });
+      };
+      const root = document.getElementById('app-content');
+      if (root) { new MutationObserver(scan).observe(root, { childList: true }); scan(); }
+    }
+
+    // 3) Spotlight ring kartu mengikuti pointer
+    document.addEventListener('pointermove', (e) => {
+      if (lite()) return;
+      const card = e.target && e.target.closest ? e.target.closest('.poster-card') : null;
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${(e.clientX - r.left).toFixed(0)}px`);
+      card.style.setProperty('--my', `${(e.clientY - r.top).toFixed(0)}px`);
+    }, { passive: true });
+
+    // 4) Parallax hero (pakai properti `translate`, tidak bentrok dengan Ken Burns)
+    let ticking = false;
+    window.addEventListener('scroll', () => {
+      if (ticking || lite()) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        const hb = document.getElementById('hero-banner');
+        if (hb) hb.style.setProperty('--hs', `${Math.min(window.scrollY, 600) * 0.22}px`);
+      });
+    }, { passive: true });
+
+    // 5) Ripple lembut di tombol
+    document.addEventListener('pointerdown', (e) => {
+      if (lite()) return;
+      const b = e.target && e.target.closest ? e.target.closest('.btn-primary, .btn-secondary') : null;
+      if (!b) return;
+      const r = b.getBoundingClientRect();
+      const sz = Math.max(r.width, r.height) * 1.6;
+      const rp = document.createElement('span');
+      rp.className = 'rip';
+      rp.style.cssText = `width:${sz}px;height:${sz}px;left:${e.clientX - r.left - sz / 2}px;top:${e.clientY - r.top - sz / 2}px`;
+      b.appendChild(rp);
+      setTimeout(() => rp.remove(), 650);
+    }, { passive: true });
+  })();
+
   function drawHeroBanner() {
     const box = document.getElementById('hero-banner');
     if (!box || !state.heroSlides.length) return;
@@ -3689,6 +3891,7 @@
     `;
     icons();
 
+    mountHeroParticles(box);
     document.getElementById('hero-watch').addEventListener('click', () => openWatch({ kind, seriesKey: itemKey, seriesTitle: title, poster: posterSrc, epParam }));
     document.getElementById('hero-detail').addEventListener('click', () => openDetail(kind, itemKey, title));
     box.querySelectorAll('[data-hdot]').forEach((d) => d.addEventListener('click', () => { state.heroIdx = parseInt(d.dataset.hdot, 10); drawHeroBanner(); }));
@@ -7086,7 +7289,7 @@
                 <div class="pb-1 min-w-0">
                   <div class="flex items-center gap-2 flex-wrap">
                     <h1 class="text-xl sm:text-2xl font-bold truncate ${getNameStyleClass(user.nameStyle)}">${esc(user.username)}</h1>
-                    <span class="px-2 py-0.5 rounded font-mono-code text-[11px] font-semibold text-white" style="background-color:${accent}44; border:1px solid ${accent}">Lv.${rk.level} • ${rk.tier}</span>
+                    <span class="role-pill-gloss px-2 py-0.5 rounded font-mono-code text-[11px] font-semibold text-white" style="background-color:${accent}44; border:1px solid ${accent}">Lv.${rk.level} • ${rk.tier}</span>
                     ${user.provider === 'google' ? `<span class="px-2 py-0.5 rounded bg-white/10 font-mono-code text-[10px] text-[#EEEEEE]">Google</span>` : ''}
                   </div>
                   <p id="wardrobe-title" class="wardrobe-title" ${savedWardrobe.profileTitle === 'none' ? 'hidden' : ''}>${savedWardrobe.profileTitle === 'none' ? '' : titleLabel(savedWardrobe.profileTitle)}</p>
